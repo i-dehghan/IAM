@@ -36,10 +36,34 @@ if (
 )
   throw new Error("Invalid OTP mode");
 if (
-  !["disabled", "sandbox"].includes(config.emailMode) ||
+  !["disabled", "sandbox", "smtp"].includes(config.emailMode) ||
   (config.production && config.emailMode === "sandbox")
 )
   throw new Error("Invalid email mode");
+if (
+  config.emailMode === "smtp" &&
+  (!config.databaseUrl ||
+    !process.env.SMTP_HOST ||
+    !["465", "587"].includes(process.env.SMTP_PORT ?? "587") ||
+    !process.env.SMTP_USER ||
+    !process.env.SMTP_PASSWORD ||
+    !process.env.SMTP_FROM)
+)
+  throw new Error(
+    "SMTP requires dedicated PostgreSQL, TLS port 465 or 587, credentials and sender",
+  );
+if (
+  config.otpMode === "kavenegar" &&
+  (!config.databaseUrl ||
+    !process.env.KAVENEGAR_API_KEY ||
+    !process.env.KAVENEGAR_TEMPLATE)
+)
+  throw new Error(
+    "Kavenegar requires dedicated PostgreSQL, key and VerifyLookup template",
+  );
+if (!!process.env.GOOGLE_CLIENT_ID !== !!process.env.GOOGLE_CLIENT_SECRET)
+  throw new Error("Google federation requires both client ID and secret");
+
 if (
   !["disabled", "turnstile"].includes(config.captchaMode) ||
   (config.captchaMode === "turnstile" &&

@@ -97,6 +97,13 @@ try {
     .getByRole("option", { name: "شرکت آزمایشی" })
     .waitFor({ state: "attached" });
   await page.screenshot({ path: join(out, "dashboard.png"), fullPage: true });
+  await page
+    .getByRole("button", { name: "ارائه‌دهندگان هویت و اعلان" })
+    .click();
+  await page.getByRole("heading", { name: "وضعیت ارائه‌دهندگان" }).waitFor();
+  await page.getByText("google", { exact: true }).waitFor();
+  await page.screenshot({ path: join(out, "providers.png"), fullPage: true });
+
   await page.getByRole("button", { name: "صندوق پیامک آزمایشی" }).click();
   await page
     .getByRole("heading", { name: "صندوق پیامک محیط غیرتولیدی" })

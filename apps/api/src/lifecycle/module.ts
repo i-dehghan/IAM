@@ -6,6 +6,7 @@ import { DirectoryModule } from "../directory/module.js";
 import { ProtocolModule } from "../protocol/module.js";
 import { AccountLifecycleService } from "./service.js";
 import { LifecycleController } from "./controller.js";
+import { ProviderStatusController } from "./providers.js";
 @Module({
   imports: [
     SecurityModule,
@@ -15,6 +16,6 @@ import { LifecycleController } from "./controller.js";
     ProtocolModule,
   ],
   providers: [AccountLifecycleService],
-  controllers: [LifecycleController],
+  controllers: [LifecycleController, ProviderStatusController],
 })
 export class LifecycleModule {}

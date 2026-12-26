@@ -51,7 +51,10 @@
                     },
                     "prompt": {
                       "type": "string",
-                      "enum": ["login", "consent"]
+                      "enum": [
+                        "login",
+                        "consent"
+                      ]
                     },
                     "scopes": {
                       "type": "array",
@@ -182,7 +185,10 @@
                     "description": "Required when captcha.required is true. Turnstile action iam_login."
                   }
                 },
-                "required": ["identifier", "password"],
+                "required": [
+                  "identifier",
+                  "password"
+                ],
                 "additionalProperties": false
               }
             }
@@ -257,7 +263,9 @@
                     "description": "Required when captcha.required is true. Turnstile action iam_login."
                   }
                 },
-                "required": ["mobile"],
+                "required": [
+                  "mobile"
+                ],
                 "additionalProperties": false
               }
             }
@@ -332,7 +340,9 @@
                     "pattern": "^[0-9]{6}$"
                   }
                 },
-                "required": ["code"],
+                "required": [
+                  "code"
+                ],
                 "additionalProperties": false
               }
             }
@@ -474,7 +484,9 @@
                     "type": "boolean"
                   }
                 },
-                "required": ["accept"],
+                "required": [
+                  "accept"
+                ],
                 "additionalProperties": false
               }
             }
@@ -593,11 +605,16 @@
                 "type": "object",
                 "properties": {
                   "origin": {
-                    "type": ["string", "null"],
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "description": "Exact pre-approved origin; null restores default IAM UI"
                   }
                 },
-                "required": ["origin"],
+                "required": [
+                  "origin"
+                ],
                 "additionalProperties": false
               }
             }
@@ -660,7 +677,9 @@
                     "maxLength": 80
                   }
                 },
-                "required": ["permission"]
+                "required": [
+                  "permission"
+                ]
               }
             }
           }
@@ -720,7 +739,9 @@
                     "pattern": "^(?:[0-9]{6}|[A-Za-z0-9_-]{22})$"
                   }
                 },
-                "required": ["code"],
+                "required": [
+                  "code"
+                ],
                 "additionalProperties": false
               }
             }
@@ -789,7 +810,9 @@
                     "format": "email"
                   }
                 },
-                "required": ["email"],
+                "required": [
+                  "email"
+                ],
                 "additionalProperties": false
               }
             }
@@ -937,7 +960,11 @@
                     "maxLength": 2048
                   }
                 },
-                "required": ["token", "name", "password"],
+                "required": [
+                  "token",
+                  "name",
+                  "password"
+                ],
                 "additionalProperties": false
               }
             }
@@ -982,7 +1009,9 @@
                     "maxLength": 2048
                   }
                 },
-                "required": ["email"],
+                "required": [
+                  "email"
+                ],
                 "additionalProperties": false
               }
             }
@@ -1029,7 +1058,10 @@
                     "maxLength": 256
                   }
                 },
-                "required": ["token", "password"],
+                "required": [
+                  "token",
+                  "password"
+                ],
                 "additionalProperties": false
               }
             }
@@ -1100,7 +1132,9 @@
                     "type": "string"
                   }
                 },
-                "required": ["password"],
+                "required": [
+                  "password"
+                ],
                 "additionalProperties": false
               }
             }
@@ -1144,7 +1178,9 @@
                     "type": "string"
                   }
                 },
-                "required": ["code"],
+                "required": [
+                  "code"
+                ],
                 "additionalProperties": false
               }
             }
@@ -1191,7 +1227,10 @@
                     "type": "string"
                   }
                 },
-                "required": ["password", "code"],
+                "required": [
+                  "password",
+                  "code"
+                ],
                 "additionalProperties": false
               }
             }
@@ -1222,6 +1261,27 @@
           },
           "429": {
             "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/providers/status": {
+      "get": {
+        "summary": "Sanitized provider configuration and queue counts; platform administrator only",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuration, not live delivery verification"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
           }
         }
       }

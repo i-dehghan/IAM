@@ -4,7 +4,7 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.3.0 – account lifecycle and MFA foundation. Not approved for production.**
+**0.4.0 – account lifecycle and provider delivery foundation. Not approved for production.**
 
 ## Run locally (Windows / Linux / macOS)
 
@@ -104,3 +104,11 @@ link, choose a password, and use `/account/recover` for reset. The account
 security portal `/account` supports TOTP and single-use recovery codes.
 Actual Turnstile verification is gated by `CAPTCHA_MODE=turnstile` and private
 provider configuration. See [account lifecycle integration guide](docs/api/ACCOUNT_LIFECYCLE_FA.md).
+
+## Provider setup
+
+Email invitations and password recovery can be dispatched by an independent
+SMTP worker using mandatory TLS and an encrypted transactional outbox.
+Use the [provider configuration guide](docs/api/PROVIDERS_FA.md) for private
+SMTP, Google, Kavenegar, Turnstile settings and the optional non-sending
+provider-check CLI.

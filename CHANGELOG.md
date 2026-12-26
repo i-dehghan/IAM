@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — provider delivery and readiness
+- TLS-only transactional SMTP delivery worker; atomic claim, no replay of unknown outcomes.
+- Sanitized provider configuration status and queue counters, optional non-sending connectivity CLI.
+- Dedicated PostgreSQL and explicit credentials required for real SMS/email mode.
+
+
 ## 0.3.0 — account lifecycle and MFA
 - One-use organization invitation, user-selected password and verified email recovery.
 - Password reset revokes sessions and unfinished login challenges; MFA remains enabled.

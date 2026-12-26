@@ -291,6 +291,116 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     );
     assert.equal(adminList.status, 200);
     assert.equal(allOrgs.length, 2);
+    const [providerDenied] = await consoleBrowser.json(
+      "/api/v1/providers/status",
+      undefined,
+      management.tokens.access_token,
+    );
+    assert.equal(providerDenied.status, 403);
+    const [providerResult, providerState] = await adminBrowser.json(
+      "/api/v1/providers/status",
+      undefined,
+      administrator.tokens.access_token,
+    );
+    assert.equal(providerResult.status, 200);
+    assert.equal(providerState.email.mode, "sandbox");
+    assert.equal(providerState.google.liveVerified, false);
+    const { AccountEmailWorker, SmtpAccountTransport, smtpOptions } =
+      await import("../dist/notification/email.js");
+    const previousMode = config.emailMode;
+    config.emailMode = "smtp";
+    const fakeMail = "delivery@example.test";
+    try {
+      const [enqueue] = await adminBrowser.json(
+        "/api/v1/organizations/" + org + "/invitations",
+        { email: fakeMail },
+        administrator.tokens.access_token,
+      );
+      assert.equal(enqueue.status, 201);
+      let smtpCalls = 0;
+      const emailWorker = new AccountEmailWorker(db, {
+        send: async (recipient, kind, link, id) => {
+          smtpCalls++;
+          assert.equal(recipient, fakeMail);
+          assert.equal(kind, "invite");
+          assert.equal(new URL(link).origin, config.origin);
+          assert.match(new URL(link).hash, /^#[A-Za-z0-9_-]{43}$/);
+          return "unknown";
+        },
+      });
+      await Promise.all([
+        emailWorker.processOne(),
+        emailWorker.processOne(),
+        emailWorker.processOne(),
+      ]);
+      assert.equal(smtpCalls, 1);
+      const [row] = await db.query(
+        "SELECT state,ciphertext FROM account_notices WHERE recipient=$1",
+        [fakeMail],
+      );
+      assert.equal(row.state, "unknown");
+      assert.equal(row.ciphertext, null);
+      assert.equal(await emailWorker.processOne(), false);
+      const [secondEnqueue] = await adminBrowser.json(
+        "/api/v1/organizations/" + org + "/invitations",
+        { email: "definitive-reject@example.test" },
+        administrator.tokens.access_token,
+      );
+      assert.equal(secondEnqueue.status, 201);
+      const failedWorker = new AccountEmailWorker(db, {
+        send: async () => "failed",
+      });
+      assert.equal(await failedWorker.processOne(), true);
+      const [failed] = await db.query(
+        "SELECT n.state,n.ciphertext,a.used_at FROM account_notices n JOIN account_actions a ON a.id=n.action_id WHERE n.recipient=$1",
+        ["definitive-reject@example.test"],
+      );
+      assert.equal(failed.state, "failed");
+      assert.equal(failed.ciphertext, null);
+      assert.ok(failed.used_at);
+      // No network SMTP operation. Verify generated options and MIME message using an injected mailer.
+      const env = {
+        SMTP_HOST: "smtp.example.test",
+        SMTP_PORT: "587",
+        SMTP_USER: "test",
+        SMTP_PASSWORD: "synthetic",
+        SMTP_FROM: "iam@example.test",
+      };
+      Object.assign(process.env, env);
+      assert.equal(smtpOptions().requireTLS, true);
+      assert.equal(smtpOptions().tls.rejectUnauthorized, true);
+      process.env.SMTP_PORT = "465";
+      assert.equal(smtpOptions().secure, true);
+      let sent;
+      const transport = new SmtpAccountTransport({
+        sendMail: async (opts) => {
+          sent = opts;
+          return { accepted: [fakeMail], rejected: [] };
+        },
+      });
+      const syntheticLink = config.origin + "/account/invite#synthetic";
+      assert.equal(
+        await transport.send(fakeMail, "invite", syntheticLink, randomUUID()),
+        "sent",
+      );
+      assert.equal(sent.to, fakeMail);
+      assert.ok(sent.text.includes(syntheticLink));
+      assert.equal(sent.disableFileAccess, true);
+      assert.equal(sent.disableUrlAccess, true);
+      assert.equal(
+        await transport.send(
+          fakeMail,
+          "invite",
+          "https://evil.example/account/invite#bad",
+          randomUUID(),
+        ),
+        "failed",
+      );
+      for (const key of Object.keys(env)) delete process.env[key];
+    } finally {
+      config.emailMode = previousMode;
+    }
+
     const loginUiPath =
       "/api/v1/organizations/" + org + "/applications/client-a/login-ui";
     const configure = (token, origin) =>

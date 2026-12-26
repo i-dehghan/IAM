@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.3.0, development foundation with account lifecycle and MFA. Initial implementation on a new,
+Version: 0.4.0, development foundation with account lifecycle and provider delivery. Initial implementation on a new,
 independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -57,3 +57,20 @@ independent repository; no production deployment or real SMS sent.
   delivery adapters; live Google/Kavenegar/Turnstile need dedicated provider
   credentials and explicit live-operation approval. Then OAuth confidential
   clients, client credentials/introspection and SDK examples.
+
+## 0.4.0 — provider integration
+
+- Native CI for 0.3.0 (1a444ab) was green: local, PostgreSQL, Chromium.
+- SMTP mode: encrypted transactional outbox, independent TLS-authenticated
+  dispatch worker, atomic claim, definitive failure invalidation and no
+  repeated sends on unknown outcome.
+- Provider configuration status (platform admin only) and non-sending
+  connectivity check CLI; secure local configuration documented.
+- Actual local build, HTTP and Chromium passed: provider-status ACL, encrypted
+  SMTP enqueue, concurrent fake dispatch, unknown outcome suppression, definitive
+  rejection and strict TLS configuration; browser provider panel verified.
+  Production dependency audit zero advisories. Hosted CI pending for this revision.
+- No production credentials configured; live Google/Kavenegar/SMTP/Turnstile
+  remain unverified. Do not send live traffic without authorization.
+- Next stage: OAuth confidential clients, client credentials with explicit
+  audience and machine permissions, introspection and cross-stack SDK examples.

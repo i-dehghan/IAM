@@ -70,7 +70,7 @@ export class AccountLifecycleService {
     // Use a fragment to keep tokens out of HTTP request URLs and referrer headers.
     const link = config.origin + "/account/" + kind + "#" + token;
     await q.query(
-      "INSERT INTO account_notices(id,action_id,recipient,kind,ciphertext,expires_at,state) VALUES($1,$2,$3,$4,$5,now()+$6*interval '1 minute','sandbox')",
+      "INSERT INTO account_notices(id,action_id,recipient,kind,ciphertext,expires_at,state) VALUES($1,$2,$3,$4,$5,now()+$6*interval '1 minute',$7)",
       [
         randomUUID(),
         id,
@@ -78,13 +78,14 @@ export class AccountLifecycleService {
         kind,
         encryptCode("account:" + id, link),
         minutes,
+        config.emailMode === "sandbox" ? "sandbox" : "pending",
       ],
     );
     return id;
   }
   async invite(p: Principal, org: string, email: string) {
     await this.admin(p, org);
-    if (config.emailMode !== "sandbox")
+    if (config.emailMode === "disabled")
       throw new ServiceUnavailableException("Email delivery is not configured");
     await this.identities.throttle("invite-admin:" + p.id, 30, 3600);
     await this.identities.throttle("invite-org:" + org + ":" + email, 3, 300);
@@ -176,7 +177,7 @@ export class AccountLifecycleService {
     await this.identities.throttle("reset-ip:" + ip, 20, 300);
     await this.identities.throttle("reset-email:" + email, 3, 600);
     // Response is identical whether the account exists or delivery is disabled.
-    if (config.emailMode === "sandbox")
+    if (config.emailMode !== "disabled")
       await this.db.tx(async (q) => {
         const [u] = await q.query(
           "SELECT id,email FROM identities WHERE email=$1 AND enabled AND email_verified_at IS NOT NULL FOR UPDATE",

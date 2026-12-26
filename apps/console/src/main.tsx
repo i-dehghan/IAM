@@ -732,6 +732,7 @@ function Console({ user }: { user: User }) {
     [sandboxEnabled, setSandboxEnabled] = useState(false),
     [mailEnabled, setMailEnabled] = useState(false),
     [mail, setMail] = useState<Row[]>([]),
+    [providers, setProviders] = useState<Row>(),
     [invites, setInvites] = useState<Row[]>([]),
     [access, setAccess] = useState<Row>(),
     [error, setError] = useState(""),
@@ -797,6 +798,10 @@ function Console({ user }: { user: User }) {
         })
         .catch(() => {});
     if (client === "iam-console")
+      api("/providers/status")
+        .then(setProviders)
+        .catch(() => {});
+    if (client === "iam-console")
       api("/sandbox/messages")
         .then((x) => {
           setSandbox(x);
@@ -852,6 +857,9 @@ function Console({ user }: { user: User }) {
     ["roles", "نقش‌ها و دسترسی", KeyRound],
     ["sessions", "نشست‌های فعال", Lock],
     ["audit", "گزارش حسابرسی", History],
+    ...(providers
+      ? [["providers", "ارائه‌دهندگان هویت و اعلان", Activity] as const]
+      : []),
     ...(mailEnabled
       ? [["mail", "صندوق ایمیل آزمایشی", Activity] as const]
       : []),
@@ -1322,6 +1330,39 @@ function Console({ user }: { user: User }) {
             />
           </section>
         )}
+        {tab === "providers" && providers && (
+          <section className="panel">
+            <h2>وضعیت ارائه‌دهندگان</h2>
+            <p>
+              پیکربندی موفق با تحویل زنده متفاوت است؛ هیچ کلید خصوصی در این صفحه
+              نمایش داده نمی‌شود.
+            </p>
+            <button
+              className="secondary"
+              onClick={() =>
+                api("/providers/status")
+                  .then(setProviders)
+                  .catch((e) => setError(e.message))
+              }
+            >
+              به‌روزرسانی
+            </button>
+            <Records
+              rows={Object.entries(providers).map(
+                ([name, value]: [string, any]) => ({
+                  name,
+                  mode: value.mode ?? "OIDC",
+                  configured: value.configured,
+                  liveVerified: value.liveVerified,
+                  queue: value.queue
+                    ?.map((q: Row) => q.state + ": " + q.count)
+                    .join("، "),
+                }),
+              )}
+              cols={["name", "mode", "configured", "liveVerified", "queue"]}
+            />
+          </section>
+        )}
         {tab === "mail" && (
           <section className="panel">
             <h2>صندوق ایمیل محیط غیرتولیدی</h2>
@@ -1420,6 +1461,10 @@ function Field({
   );
 }
 const titles: Row = {
+  mode: "حالت",
+  configured: "پیکربندی‌شده",
+  liveVerified: "تأیید زنده",
+  queue: "وضعیت صف",
   kind: "نوع پیام",
   used_at: "مصرف/ابطال",
   username: "نام کاربری",
