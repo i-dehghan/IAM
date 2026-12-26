@@ -41,16 +41,16 @@ const client = path.startsWith("/client-a")
   : path.startsWith("/client-b")
     ? "client-b"
     : path.startsWith("/account")
-      ? "iam-account"
+      ? "imbria-account"
       : path.startsWith("/developer")
-        ? "iam-developer"
-        : "iam-console";
+        ? "imbria-developer"
+        : "imbria-console";
 const base =
-  client === "iam-console"
+  client === "imbria-console"
     ? "/console"
-    : client === "iam-account"
+    : client === "imbria-account"
       ? "/account"
-      : client === "iam-developer"
+      : client === "imbria-developer"
         ? "/developer"
         : "/" + client;
 const manager = new UserManager({
@@ -243,8 +243,16 @@ function Login() {
   }
   return (
     <div className="auth-page">
-      <section className="auth-hero">
+      <section
+        className="auth-hero"
+        style={
+          data?.branding?.color
+            ? { background: data.branding.color }
+            : undefined
+        }
+      >
         <Brand />
+        {data?.branding?.name && <h2>{data.branding.name}</h2>}
         <div className="hero-art">
           <div className="orbit o1" />
           <div className="orbit o2" />
@@ -453,7 +461,7 @@ function App() {
         <main className="auth-main">
           <div className="auth-card">
             <div className="eyebrow">
-              {client === "iam-console" ? "کنسول مدیریتی" : client}
+              {client === "imbria-console" ? "کنسول مدیریتی" : client}
             </div>
             <h2>خوش آمدید</h2>
             {error && <Notice>{error}</Notice>}
@@ -467,11 +475,14 @@ function App() {
             >
               ورود یکپارچه <ChevronLeft size={18} />
             </button>
+            <p>
+              <a href="/account/onboard">ثبت سازمان جدید</a>
+            </p>
           </div>
         </main>
       </div>
     );
-  if (client === "iam-developer")
+  if (client === "imbria-developer")
     return (
       <DeveloperPortal
         user={user}
@@ -480,13 +491,124 @@ function App() {
         }}
       />
     );
-  return client === "iam-account" ? (
+  return client === "imbria-account" ? (
     <AccountSecurity user={user} />
   ) : (
     <Console user={user} />
   );
 }
 
+function Onboarding() {
+  const accept = path.endsWith("/accept");
+  const [token] = useState(() => location.hash.slice(1));
+  const [settings, setSettings] = useState<CaptchaConfig>();
+  const [captcha, setCaptcha] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false),
+    [done, setDone] = useState(false),
+    [error, setError] = useState("");
+  useEffect(() => {
+    if (location.hash) history.replaceState(null, "", location.pathname);
+    json("/api/v1/auth/config")
+      .then((x) => setSettings(x.captcha))
+      .catch(() => {});
+  }, []);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const f = Object.fromEntries(new FormData(e.currentTarget));
+    try {
+      await json("/api/v1/saas/signup" + (accept ? "/accept" : ""), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          accept
+            ? { token, name: f.name, password: f.password }
+            : {
+                slug: f.slug,
+                name: f.name,
+                email: f.email,
+                ...(captcha ? { captchaToken: captcha } : {}),
+              },
+        ),
+      });
+      setDone(true);
+    } catch {
+      setError("ثبت سازمان انجام نشد. اطلاعات یا اعتبار لینک را بررسی کنید.");
+    } finally {
+      setBusy(false);
+      setCaptcha("");
+      setRevision((v) => v + 1);
+    }
+  }
+  return (
+    <div className="auth-page">
+      <section className="auth-hero">
+        <Brand />
+        <h1>هویت یکپارچه، برای سازمان شما.</h1>
+      </section>
+      <main className="auth-main">
+        <div className="auth-card">
+          <div className="eyebrow">فضای سازمانی</div>
+          <h2>{accept ? "تکمیل ثبت سازمان" : "ایجاد سازمان جدید"}</h2>
+          {error && <Notice>{error}</Notice>}
+          {done ? (
+            <>
+              <p>
+                {accept
+                  ? "سازمان شما ایجاد شد. با حساب خود وارد پرتال شوید."
+                  : "در صورت امکان ثبت، لینک تأیید به ایمیل شما ارسال می‌شود."}
+              </p>
+              {accept && <a href="/developer">ورود به پرتال توسعه‌دهندگان</a>}
+            </>
+          ) : (
+            <form onSubmit={submit}>
+              <Field
+                label={accept ? "نام و نام خانوادگی" : "نام سازمان"}
+                name="name"
+              />
+              {accept ? (
+                <Field
+                  label="رمز عبور (برای حساب موجود، رمز فعلی)"
+                  name="password"
+                  type="password"
+                  ltr
+                />
+              ) : (
+                <>
+                  <Field label="شناسه یکتا (لاتین)" name="slug" ltr />
+                  <Field
+                    label="ایمیل مالک سازمان"
+                    name="email"
+                    type="email"
+                    ltr
+                  />
+                  <CaptchaWidget
+                    settings={settings}
+                    action="iam_invite"
+                    onToken={setCaptcha}
+                    revision={revision}
+                  />
+                </>
+              )}
+              <button
+                disabled={
+                  busy || (accept ? !token : !!settings?.required && !captcha)
+                }
+              >
+                {accept ? "ایجاد سازمان" : "ارسال لینک تأیید"}
+              </button>
+            </form>
+          )}
+          <p>
+            <a href="/developer">بازگشت به ورود</a>
+          </p>
+        </div>
+      </main>
+    </div>
+  );
+}
 function AccountFlow() {
   const kind = path.endsWith("invite")
     ? "invite"
@@ -802,7 +924,7 @@ function Console({ user }: { user: User }) {
     api("/me")
       .then(setMe)
       .catch((e) => setError(e.message));
-    if (client === "iam-console")
+    if (client === "imbria-console")
       refreshOrgs().catch((e) => setError(e.message));
     else
       api("/access/me")
@@ -811,18 +933,18 @@ function Console({ user }: { user: User }) {
     api("/sessions")
       .then(setSessions)
       .catch(() => {});
-    if (client === "iam-console")
+    if (client === "imbria-console")
       api("/sandbox/account-messages")
         .then((x) => {
           setMail(x);
           setMailEnabled(true);
         })
         .catch(() => {});
-    if (client === "iam-console")
+    if (client === "imbria-console")
       api("/providers/status")
         .then(setProviders)
         .catch(() => {});
-    if (client === "iam-console")
+    if (client === "imbria-console")
       api("/sandbox/messages")
         .then((x) => {
           setSandbox(x);
@@ -905,7 +1027,7 @@ function Console({ user }: { user: User }) {
       ? [["sandbox", "صندوق پیامک آزمایشی", Activity] as const]
       : []),
   ] as const;
-  if (client !== "iam-console")
+  if (client !== "imbria-console")
     return (
       <main className="product-view">
         <Brand />
@@ -1048,7 +1170,58 @@ function Console({ user }: { user: User }) {
                 </button>
               </form>
             )}
-            <Records rows={orgs} cols={["name", "slug", "enabled"]} />
+            <Records
+              rows={orgs}
+              cols={["name", "slug", "enabled", "plan_id"]}
+            />
+            {me?.platformAdmin && org && (
+              <form
+                className="form-grid"
+                onSubmit={(e) =>
+                  form(e, (v) =>
+                    mutate(
+                      "/saas" + orgPath + "/plan",
+                      v,
+                      "PATCH",
+                      refreshOrgs,
+                    ),
+                  )
+                }
+              >
+                <Field label="شناسه پلن (starter یا team)" name="planId" ltr />
+                <button>تخصیص پلن</button>
+              </form>
+            )}
+            {me?.platformAdmin && (
+              <form
+                className="form-grid"
+                onSubmit={(e) =>
+                  form(e, (v) =>
+                    mutate(
+                      "/saas/plans",
+                      {
+                        id: v.id,
+                        name: v.name,
+                        members: Number(v.members),
+                        apps: Number(v.apps),
+                        keys: Number(v.keys),
+                        checks: Number(v.checks),
+                      },
+                      "POST",
+                      refreshOrgs,
+                    ),
+                  )
+                }
+              >
+                <Field name="id" label="شناسه پلن" ltr />
+                <Field name="name" label="نام پلن" />
+                <Field name="members" label="حداکثر اعضا" type="number" ltr />
+                <Field name="apps" label="حداکثر برنامه‌ها" type="number" ltr />
+                <Field name="keys" label="حداکثر کلیدها" type="number" ltr />
+                <Field name="checks" label="سهمیه ماهانه" type="number" ltr />
+                <button>ایجاد یا به‌روزرسانی پلن</button>
+              </form>
+            )}
           </section>
         )}
         {tab === "users" && (
@@ -1838,6 +2011,8 @@ function Records({
 createRoot(document.getElementById("root")!).render(
   path.startsWith("/interaction/") ? (
     <Login />
+  ) : ["/account/onboard", "/account/onboard/accept"].includes(path) ? (
+    <Onboarding />
   ) : ["/account/invite", "/account/reset", "/account/recover"].includes(
       path,
     ) ? (

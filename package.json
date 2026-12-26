@@ -1,6 +1,6 @@
 {
-  "name": "iam-platform",
-  "version": "0.6.0",
+  "name": "imbria-platform",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,15 +11,15 @@
     "apps/console"
   ],
   "scripts": {
-    "build": "npm run build -w @iam/console && npm run build -w @iam/api",
-    "test": "npm run test -w @iam/api",
-    "start": "npm run start -w @iam/api",
-    "setup": "npm run setup -w @iam/api",
-    "worker": "npm run worker -w @iam/api",
+    "build": "npm run build -w @imbria/console && npm run build -w @imbria/api",
+    "test": "npm run test -w @imbria/api",
+    "start": "npm run start -w @imbria/api",
+    "setup": "npm run setup -w @imbria/api",
+    "worker": "npm run worker -w @imbria/api",
     "test:browser": "node scripts/browser-acceptance.mjs",
     "example:login": "node examples/custom-login/server.mjs",
-    "worker:email": "npm run worker:email -w @iam/api",
-    "provider:check": "npm run provider:check -w @iam/api --"
+    "worker:email": "npm run worker:email -w @imbria/api",
+    "provider:check": "npm run provider:check -w @imbria/api --"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1",

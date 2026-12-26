@@ -187,7 +187,7 @@ try {
   await portalPage.getByRole("button", { name: "ساخت API Key" }).click();
   await portalPage.getByRole("dialog").waitFor();
   const apiKey = await portalPage.getByLabel("کلید ایجاد شده").textContent();
-  assert.match(apiKey, /^iamk_/);
+  assert.match(apiKey, /^imbk_/);
   await portalPage.getByRole("button", { name: "بستن و فراموش کردن" }).click();
   assert.equal(await portalPage.getByRole("dialog").count(), 0);
   const apiCheck = await portalPage.request.post(
@@ -360,6 +360,60 @@ try {
     .getByRole("heading", { name: "ورود یکپارچه موفق بود" })
     .waitFor();
   await customContext.close();
+  const founderContext = await browser.newContext({
+    viewport: { width: 1250, height: 850 },
+  });
+  const founderPage = await founderContext.newPage();
+  const founderEmail = "founder-browser@example.test";
+  await founderPage.goto(config.origin + "/developer");
+  await founderPage.getByRole("link", { name: "ثبت سازمان جدید" }).click();
+  await founderPage
+    .getByLabel("نام سازمان", { exact: true })
+    .fill("شرکت ایمبریا");
+  await founderPage.getByLabel("شناسه یکتا (لاتین)").fill("founder-browser");
+  await founderPage.getByLabel("ایمیل مالک سازمان").fill(founderEmail);
+  await founderPage.getByRole("button", { name: "ارسال لینک تأیید" }).click();
+  await founderPage.getByText("در صورت امکان ثبت", { exact: false }).waitFor();
+  const { decryptCode } =
+    await import("../apps/api/dist/notification/service.js");
+  const [signupNotice] = await db.query(
+    "SELECT action_id,ciphertext FROM account_notices WHERE recipient=$1 AND kind='onboard'",
+    [founderEmail],
+  );
+  await founderPage.goto(
+    decryptCode("account:" + signupNotice.action_id, signupNotice.ciphertext),
+  );
+  await founderPage.getByLabel("نام و نام خانوادگی").fill("مدیر سازمان");
+  await founderPage
+    .getByLabel("رمز عبور (برای حساب موجود، رمز فعلی)")
+    .fill(pass);
+  await founderPage.getByRole("button", { name: "ایجاد سازمان" }).click();
+  await founderPage
+    .getByRole("link", { name: "ورود به پرتال توسعه‌دهندگان" })
+    .click();
+  await founderPage.getByRole("button", { name: "ورود یکپارچه" }).click();
+  await founderPage
+    .getByLabel("نام کاربری، ایمیل یا شماره موبایل")
+    .fill(founderEmail);
+  await founderPage.getByLabel("رمز عبور", { exact: true }).fill(pass);
+  await founderPage.getByRole("button", { name: "ورود", exact: true }).click();
+  await founderPage.getByRole("button", { name: "تأیید و ادامه" }).click();
+  await founderPage.getByRole("button", { name: "تنظیمات سازمان" }).click();
+  await founderPage
+    .getByText("پلن و سهمیه: starter", { exact: true })
+    .waitFor();
+  await founderPage.getByLabel("نام نمایشی").fill("شرکت ایمبریا توسعه");
+  await founderPage.getByRole("button", { name: "ذخیره برند" }).click();
+  await founderPage.getByText("تغییر ثبت شد.", { exact: true }).waitFor();
+  await founderPage.screenshot({
+    path: join(out, "saas-organization.png"),
+    fullPage: true,
+  });
+  await founderContext.close();
+  console.log(
+    "Browser: email-verified organization onboarding, founder portal, quotas and branding verified.",
+  );
+
   console.log(
     "Independent custom renderer used versioned API and preserved SSO.",
   );

@@ -30,6 +30,7 @@ import {
   revokeClientTokens,
   audience,
 } from "../protocol/client-policy.js";
+import { assertCapacity } from "../saas/quota.js";
 import { OidcService } from "../protocol/service.js";
 import { decryptCode as readSandboxCode } from "../notification/service.js";
 import { LoginUiPolicy } from "../protocol/login-ui.js";
@@ -75,7 +76,7 @@ export class DirectoryService {
     private identities: IdentityService,
   ) {}
   async admin(p: Principal, org?: string) {
-    if (p.client !== "iam-console") throw new ForbiddenException();
+    if (p.client !== "imbria-console") throw new ForbiddenException();
     const u = await this.identities.user(p.id);
     if (!u) throw new UnauthorizedException();
     if (u.platform_admin) return u;
@@ -92,7 +93,7 @@ export class DirectoryService {
     throw new ForbiddenException();
   }
   async organizations(p: Principal) {
-    if (p.client !== "iam-console") throw new ForbiddenException();
+    if (p.client !== "imbria-console") throw new ForbiddenException();
     const u = await this.identities.user(p.id);
     if (u?.platform_admin)
       return this.db.query("SELECT * FROM organizations ORDER BY name");
@@ -145,6 +146,7 @@ export class DirectoryService {
     if (input.mobile && !mobile) throw new ForbiddenException("Invalid mobile");
     const hash = await hashPassword(input.password);
     return this.db.tx(async (q) => {
+      await assertCapacity(q, org, "members");
       // Existing global identities cannot be overwritten by a tenant administrator.
       const [created] = await q.query(
         "INSERT INTO identities(id,email,mobile,name,password_hash,username) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(email) DO NOTHING RETURNING id",
@@ -178,6 +180,16 @@ export class DirectoryService {
     if (id === p.id && !enabled)
       throw new ForbiddenException("Cannot disable own membership");
     await this.db.tx(async (q) => {
+      if (
+        enabled &&
+        !(
+          await q.query(
+            "SELECT 1 FROM memberships WHERE organization_id=$1 AND identity_id=$2 AND enabled",
+            [org, id],
+          )
+        ).length
+      )
+        await assertCapacity(q, org, "members");
       const r = await q.query(
         "UPDATE memberships SET enabled=$3 WHERE organization_id=$1 AND identity_id=$2 RETURNING identity_id",
         [org, id, enabled],
@@ -185,7 +197,7 @@ export class DirectoryService {
       if (!r.length) throw new NotFoundException();
       if (!enabled) {
         await q.query(
-          "DELETE FROM oidc_records WHERE payload->>'accountId'=$2 AND (payload->>'clientId' IN (SELECT id FROM applications WHERE organization_id=$1) OR payload->>'clientId'='iam-console')",
+          "DELETE FROM oidc_records WHERE payload->>'accountId'=$2 AND (payload->>'clientId' IN (SELECT id FROM applications WHERE organization_id=$1) OR payload->>'clientId'='imbria-console')",
           [org, id],
         );
       }
@@ -199,7 +211,7 @@ export class DirectoryService {
     });
   }
   async permissions(p: Principal) {
-    if (p.client === "iam-console")
+    if (p.client === "imbria-console")
       throw new ForbiddenException(
         "Management tokens are not application tokens",
       );
@@ -332,11 +344,21 @@ export class ManagementController {
     const org = this.oid(v);
     await this.directory.admin(r.principal, org);
     const x = parse(appBody, b);
-    if (["iam-console", "iam-account", "iam-developer"].includes(x.id))
+    if (
+      [
+        "imbria-console",
+        "imbria-account",
+        "imbria-developer",
+        "iam-console",
+        "iam-account",
+        "iam-developer",
+      ].includes(x.id)
+    )
       throw new ForbiddenException();
     const credential =
       x.authType === "confidential" ? createClientSecret(x.id) : undefined;
     await this.db.tx(async (q) => {
+      await assertCapacity(q, org, "apps");
       await q.query(
         "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext,secret_rotated_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7::text IS NULL THEN NULL ELSE now() END)",
         [
@@ -381,12 +403,20 @@ export class ManagementController {
       b,
     );
     if (
-      ["iam-console", "iam-account", "iam-developer"].includes(x.id) ||
+      [
+        "imbria-console",
+        "imbria-account",
+        "imbria-developer",
+        "iam-console",
+        "iam-account",
+        "iam-developer",
+      ].includes(x.id) ||
       x.id === x.targetId
     )
       throw new ForbiddenException();
     const credential = createClientSecret(x.id);
     await this.db.tx(async (q) => {
+      await assertCapacity(q, org, "apps");
       const target = await this.directory.app(org, x.targetId, q);
       if (!target.enabled || target.auth_type !== "confidential")
         throw new BadRequestException(

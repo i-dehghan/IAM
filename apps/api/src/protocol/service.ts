@@ -14,8 +14,8 @@ import {
 } from "./client-policy.js";
 import { LoginUiPolicy } from "./login-ui.js";
 const consoleClient: import("oidc-provider").ClientMetadata = {
-  client_id: "iam-console",
-  client_name: "IAM Console",
+  client_id: "imbria-console",
+  client_name: "Imbria Console",
   redirect_uris: [config.origin + "/console/callback"],
   post_logout_redirect_uris: [config.origin + "/console"],
   response_types: ["code"],
@@ -122,15 +122,15 @@ export class OidcService {
         consoleClient,
         {
           ...consoleClient,
-          client_id: "iam-account",
-          client_name: "IAM Account",
+          client_id: "imbria-account",
+          client_name: "Imbria Account",
           redirect_uris: [config.origin + "/account/callback"],
           post_logout_redirect_uris: [config.origin + "/account"],
         },
         {
           ...consoleClient,
-          client_id: "iam-developer",
-          client_name: "IAM Developer Portal",
+          client_id: "imbria-developer",
+          client_name: "Imbria Developer Portal",
           redirect_uris: [config.origin + "/developer/callback"],
           post_logout_redirect_uris: [config.origin + "/developer"],
         },

@@ -11,6 +11,13 @@ export interface Sql {
 }
 const migration = `
 CREATE TABLE IF NOT EXISTS organizations (id uuid PRIMARY KEY, slug text UNIQUE NOT NULL, name text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS saas_plans (id text PRIMARY KEY,name text NOT NULL,max_members integer NOT NULL CHECK(max_members>0),max_apps integer NOT NULL CHECK(max_apps>0),max_keys integer NOT NULL CHECK(max_keys>0),max_checks integer NOT NULL CHECK(max_checks>0),enabled boolean NOT NULL DEFAULT true);
+INSERT INTO saas_plans(id,name,max_members,max_apps,max_keys,max_checks) VALUES('starter','Starter',25,5,10,10000),('team','Team',250,30,100,100000) ON CONFLICT DO NOTHING;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS plan_id text REFERENCES saas_plans(id);
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS brand_name text;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS brand_color text;
+CREATE TABLE IF NOT EXISTS saas_usage (organization_id uuid REFERENCES organizations(id),month date NOT NULL,checks bigint NOT NULL DEFAULT 0,PRIMARY KEY(organization_id,month));
+CREATE TABLE IF NOT EXISTS organization_domains (hostname text PRIMARY KEY,organization_id uuid NOT NULL REFERENCES organizations(id),challenge_digest text NOT NULL,expires_at timestamptz NOT NULL,verified_at timestamptz,created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS identities (id uuid PRIMARY KEY, email text UNIQUE NOT NULL, mobile text UNIQUE, name text NOT NULL, password_hash text NOT NULL, enabled boolean NOT NULL DEFAULT true, platform_admin boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE identities ADD COLUMN IF NOT EXISTS username text;
 ALTER TABLE identities ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
@@ -52,6 +59,7 @@ CREATE TABLE IF NOT EXISTS mfa_recovery_codes (identity_id uuid REFERENCES ident
 CREATE TABLE IF NOT EXISTS mfa_pending_login (interaction_id text PRIMARY KEY,identity_id uuid NOT NULL REFERENCES identities(id),client_id text NOT NULL,primary_amr text NOT NULL,expires_at timestamptz NOT NULL,used boolean NOT NULL DEFAULT false);
 CREATE TABLE IF NOT EXISTS account_actions (id uuid PRIMARY KEY,digest text UNIQUE NOT NULL,kind text NOT NULL CHECK(kind IN ('invite','reset')),email text NOT NULL,organization_id uuid REFERENCES organizations(id),identity_id uuid REFERENCES identities(id),created_by uuid REFERENCES identities(id),expires_at timestamptz NOT NULL,used_at timestamptz,created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS account_actions_target_idx ON account_actions(kind,email,organization_id,expires_at);
+CREATE TABLE IF NOT EXISTS saas_signup (action_id uuid PRIMARY KEY REFERENCES account_actions(id),slug text NOT NULL,name text NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS account_notices (id uuid PRIMARY KEY,action_id uuid NOT NULL REFERENCES account_actions(id),recipient text NOT NULL,kind text NOT NULL,ciphertext text,expires_at timestamptz NOT NULL,state text NOT NULL CHECK(state IN ('sandbox','pending','sending','sent','failed','unknown','expired')),created_at timestamptz NOT NULL DEFAULT now(),claimed_at timestamptz);
 CREATE INDEX IF NOT EXISTS account_notices_dispatch_idx ON account_notices(state,created_at);
 CREATE TABLE IF NOT EXISTS audit_events (id uuid PRIMARY KEY, organization_id uuid REFERENCES organizations(id), actor_id uuid, action text NOT NULL, subject text, created_at timestamptz NOT NULL DEFAULT now());

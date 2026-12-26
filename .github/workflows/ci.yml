@@ -68,7 +68,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
-      - run: dotnet build packages/sdk-dotnet/Iam.Client.csproj -c Release
+      - run: dotnet build packages/sdk-dotnet/Imbria.Client.csproj -c Release
   sdk-php:
     runs-on: ubuntu-latest
     steps:

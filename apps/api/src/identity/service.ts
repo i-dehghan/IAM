@@ -84,17 +84,19 @@ export class IdentityService {
     )[0];
   }
   async allowed(id: string, client: string) {
+    if (["iam-console", "iam-account", "iam-developer"].includes(client))
+      return false;
     const u = await this.user(id);
     if (!u) return false;
-    if (client === "iam-account") return true;
-    if (client === "iam-developer")
+    if (client === "imbria-account") return true;
+    if (client === "imbria-developer")
       return !!(
         await this.db.query(
           "SELECT 1 FROM memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.identity_id=$1 AND m.enabled AND m.org_admin AND o.enabled",
           [id],
         )
       ).length;
-    if (client === "iam-console")
+    if (client === "imbria-console")
       return (
         u.platform_admin ||
         !!(

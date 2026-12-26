@@ -19,7 +19,7 @@ export class ProviderStatusController {
   @Get("status")
   async status(@Req() r: ApiRequest) {
     const u = await this.identities.user(r.principal.id);
-    if (r.principal.client !== "iam-console" || !u?.platform_admin)
+    if (r.principal.client !== "imbria-console" || !u?.platform_admin)
       throw new ForbiddenException();
     const [sms, email] = await Promise.all([
       this.db.query(

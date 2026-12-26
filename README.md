@@ -4,7 +4,7 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.6.0 – developer portal and access policy foundation. Not approved for production.**
+**0.7.0 – SaaS onboarding, organization quotas, and Imbria internal identifiers. Not approved for production.**
 
 ## Run locally (Windows / Linux / macOS)
 
@@ -131,3 +131,9 @@ resetting the legacy styles. See [Developer Portal and access policy guide](docs
 Imbria is a configurable internal display name only; repository IAM, OIDC
 issuer/client identifiers and API paths remain unchanged. Formal trademark
 clearance and domain ownership have not been established.
+
+## Imbria (internal project name)
+
+The internal workspace packages and client identifiers use Imbria. Existing
+environment configuration and API routes are preserved. See the [SaaS guide](docs/api/SAAS_FA.md)
+for email-verified organization onboarding, quotas, branding, and DNS ownership verification.

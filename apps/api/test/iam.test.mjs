@@ -1,4 +1,4 @@
-import { IamClient } from "../../../packages/sdk-node/index.mjs";
+import { ImbriaClient } from "../../../packages/sdk-node/index.mjs";
 import * as OTPAuth from "otpauth";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -159,11 +159,11 @@ async function login(
 ) {
   const callback =
     config.origin +
-    (client === "iam-console"
+    (client === "imbria-console"
       ? "/console"
-      : client === "iam-account"
+      : client === "imbria-account"
         ? "/account"
-        : client === "iam-developer"
+        : client === "imbria-developer"
           ? "/developer"
           : "/" + client) +
     "/callback";
@@ -274,7 +274,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     );
     assert.equal(denied.status, 403);
     const consoleBrowser = new Browser(),
-      management = await login(consoleBrowser, "iam-console");
+      management = await login(consoleBrowser, "imbria-console");
     const [ro, organizations] = await consoleBrowser.json(
       "/api/v1/organizations",
       undefined,
@@ -296,7 +296,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     );
     assert.equal(sandboxForbidden.status, 403);
     const adminBrowser = new Browser(),
-      administrator = await login(adminBrowser, "iam-console", "admin");
+      administrator = await login(adminBrowser, "imbria-console", "admin");
     const [adminList, allOrgs] = await adminBrowser.json(
       "/api/v1/organizations",
       undefined,
@@ -306,7 +306,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     assert.equal(allOrgs.length, 2);
     // Separate Developer Portal is scoped only to enabled organization-admin membership.
     const developerBrowser = new Browser();
-    const developer = await login(developerBrowser, "iam-developer");
+    const developer = await login(developerBrowser, "imbria-developer");
     const devToken = developer.tokens.access_token;
     const [devOrgs, devList] = await developerBrowser.json(
       "/api/v1/developer/organizations",
@@ -340,7 +340,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       devToken,
     );
     assert.equal(keyResult.status, 201);
-    assert.match(key.key, /^iamk_.+\.[A-Za-z0-9_-]{43}$/);
+    assert.match(key.key, /^imbk_.+\.[A-Za-z0-9_-]{43}$/);
     const [, keys] = await developerBrowser.json(
       devRoot + "/api-keys",
       undefined,
@@ -545,7 +545,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       administrator.tokens.access_token,
     );
     assert.equal(machineResponse.status, 201);
-    assert.equal(machine.audience, "urn:iam:api:api-target");
+    assert.equal(machine.audience, "urn:imbria:api:api-target");
     const [, listedApps] = await adminBrowser.json(
       appPath,
       undefined,
@@ -575,7 +575,8 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
         }),
       });
     assert.notEqual(
-      (await machineRequest("orders.read", "urn:iam:api:api-unrelated")).status,
+      (await machineRequest("orders.read", "urn:imbria:api:api-unrelated"))
+        .status,
       200,
     );
     assert.notEqual(
@@ -617,12 +618,12 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       machineToken.access_token,
     );
     assert.equal(unrelated.active, false);
-    const sdkMachine = new IamClient({
+    const sdkMachine = new ImbriaClient({
       issuer: config.origin + "/oidc",
       clientId: machine.id,
       clientSecret: machine.clientSecret,
     });
-    const sdkTarget = new IamClient({
+    const sdkTarget = new ImbriaClient({
       issuer: config.origin + "/oidc",
       clientId: confidential.id,
       clientSecret: confidential.clientSecret,
@@ -639,7 +640,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       (
         await sdkTarget.introspect(
           sdkToken.access_token,
-          "urn:iam:api:api-unrelated",
+          "urn:imbria:api:api-unrelated",
         )
       ).active,
       false,
@@ -968,7 +969,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     assert.equal(replayInvite.status, 400);
     const invited = await login(
       invitedBrowser,
-      "iam-account",
+      "imbria-account",
       inviteEmail,
       newPass,
     );
@@ -1001,7 +1002,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     const mfaBrowser = new Browser();
     const mfaLogin = await login(
       mfaBrowser,
-      "iam-account",
+      "imbria-account",
       inviteEmail,
       newPass,
       confirmed.recoveryCodes[0],
@@ -1053,7 +1054,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     assert.equal(invalidated.status, 401);
     const relogin = await login(
       new Browser(),
-      "iam-account",
+      "imbria-account",
       inviteEmail,
       replacement,
       confirmed.recoveryCodes[1],
@@ -1079,7 +1080,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     assert.equal(disable.status, 201);
     const plainLogin = await login(
       new Browser(),
-      "iam-account",
+      "imbria-account",
       inviteEmail,
       replacement,
     );
@@ -1188,6 +1189,207 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     assert.equal(delivery.state, "unknown");
     assert.equal(delivery.ciphertext, null);
     assert.equal(await worker.processOne(), false);
+
+    // Imbria self-service signup verifies email before creating any organization.
+    const founderEmail = "founder@example.test";
+    const founderPass = randomBytes(22).toString("base64url");
+    const [signup] = await new Browser().json("/api/v1/saas/signup", {
+      slug: "founder-org",
+      name: "Founder Organization",
+      email: founderEmail,
+    });
+    assert.equal(signup.status, 201);
+    assert.equal(
+      (await db.query("SELECT id FROM organizations WHERE slug='founder-org'"))
+        .length,
+      0,
+    );
+    const [, signupMail] = await adminBrowser.json(
+      "/api/v1/sandbox/account-messages",
+      undefined,
+      administrator.tokens.access_token,
+    );
+    const signupLink = signupMail.find(
+      (m) => m.kind === "onboard" && m.recipient === founderEmail,
+    ).link;
+    const signupToken = new URL(signupLink).hash.slice(1);
+    const founderBrowser = new Browser();
+    const [onboard, createdOrg] = await founderBrowser.json(
+      "/api/v1/saas/signup/accept",
+      { token: signupToken, name: "Founder Person", password: founderPass },
+    );
+    assert.equal(onboard.status, 201);
+    assert.equal(
+      (
+        await founderBrowser.json("/api/v1/saas/signup/accept", {
+          token: signupToken,
+          name: "Replay",
+          password: founderPass,
+        })
+      )[0].status,
+      400,
+    );
+    const founder = await login(
+      founderBrowser,
+      "imbria-developer",
+      founderEmail,
+      founderPass,
+    );
+    const founderToken = founder.tokens.access_token;
+    const saasRoot = "/api/v1/saas/organizations/" + createdOrg.organizationId;
+    const [overview, details] = await founderBrowser.json(
+      saasRoot,
+      undefined,
+      founderToken,
+    );
+    assert.equal(overview.status, 200);
+    assert.equal(details.plan_id, "starter");
+    assert.equal(details.members, 1);
+    assert.equal(
+      (
+        await founderBrowser.json(
+          "/api/v1/saas/organizations/" + org,
+          undefined,
+          founderToken,
+        )
+      )[0].status,
+      403,
+    );
+    const [planCreated] = await adminBrowser.json(
+      "/api/v1/saas/plans",
+      {
+        id: "ci-limited",
+        name: "CI Limited",
+        members: 2,
+        apps: 1,
+        keys: 1,
+        checks: 1,
+      },
+      administrator.tokens.access_token,
+    );
+    assert.equal(planCreated.status, 201);
+    const patch = async (path, body, token) =>
+      fetch(config.origin + path, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify(body),
+      });
+    assert.equal(
+      (await patch(saasRoot + "/plan", { planId: "ci-limited" }, founderToken))
+        .status,
+      403,
+    );
+    assert.equal(
+      (
+        await patch(
+          saasRoot + "/plan",
+          { planId: "ci-limited" },
+          administrator.tokens.access_token,
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await patch(
+          saasRoot + "/branding",
+          { name: "Founder Brand", color: "#123456" },
+          founderToken,
+        )
+      ).status,
+      200,
+    );
+    const droot =
+      "/api/v1/developer/organizations/" + createdOrg.organizationId;
+    const createFounderApp = (id) =>
+      founderBrowser.json(
+        droot + "/applications",
+        {
+          id,
+          name: id,
+          authType: "public",
+          redirectUris: [config.origin + "/" + id + "/callback"],
+        },
+        founderToken,
+      );
+    assert.equal((await createFounderApp("founder-app"))[0].status, 201);
+    assert.equal((await createFounderApp("founder-app-two"))[0].status, 429);
+    await db.query(
+      "INSERT INTO permissions(application_id,code) VALUES('founder-app','orders.read')",
+    );
+    const createFounderKey = () =>
+      founderBrowser.json(
+        droot + "/api-keys",
+        {
+          label: "Quota key",
+          applicationId: "founder-app",
+          scopes: ["orders.read"],
+          days: 30,
+        },
+        founderToken,
+      );
+    const [createdKey, founderKey] = await createFounderKey();
+    assert.equal(createdKey.status, 201);
+    assert.equal((await createFounderKey())[0].status, 429);
+    assert.equal(
+      (await apiKeyCheck(founderKey.key, "founder-app", "orders.read")).status,
+      201,
+    );
+    assert.equal(
+      (await apiKeyCheck(founderKey.key, "founder-app", "orders.read")).status,
+      429,
+    );
+    const [domainResponse, domain] = await founderBrowser.json(
+      saasRoot + "/domains",
+      { hostname: "login.example.com" },
+      founderToken,
+    );
+    assert.equal(domainResponse.status, 201);
+    const { SaasService } = await import("../dist/saas/service.js");
+    const founderIdentity = await identity.lookup(founderEmail);
+    const principal = {
+      id: founderIdentity.id,
+      client: "imbria-developer",
+      grantId: "fixture",
+    };
+    await assert.rejects(
+      app
+        .get(SaasService)
+        .domainVerify(
+          principal,
+          createdOrg.organizationId,
+          domain.hostname,
+          async () => [["wrong"]],
+        ),
+    );
+    assert.equal(
+      (
+        await app
+          .get(SaasService)
+          .domainVerify(
+            principal,
+            createdOrg.organizationId,
+            domain.hostname,
+            async () => [[domain.value]],
+          )
+      ).verified,
+      true,
+    );
+    const [, updatedDetails] = await founderBrowser.json(
+      saasRoot,
+      undefined,
+      founderToken,
+    );
+    assert.equal(updatedDetails.brand_name, "Founder Brand");
+    assert.equal(updatedDetails.monthly_checks, "1");
+    assert.ok(updatedDetails.domains[0].verified_at);
+    assert.equal(
+      await identity.allowed(founderIdentity.id, "iam-developer"),
+      false,
+    );
 
     const [revoked] = await browser.json(
       "/api/v1/sessions/revoke-all",

@@ -9,10 +9,15 @@ import {
 import type { Request } from "express";
 import { z } from "zod";
 import { parse, slug } from "../platform/validation.js";
+import { Database } from "../platform/db.js";
+import { consumeQuota } from "../saas/quota.js";
 import { OidcService } from "./service.js";
 @Controller("api/v1/service")
 export class MachineController {
-  constructor(private oidc: OidcService) {}
+  constructor(
+    private oidc: OidcService,
+    private db: Database,
+  ) {}
   @Post("check")
   async check(@Req() req: Request, @Body() body: unknown) {
     const raw = req
@@ -28,11 +33,13 @@ export class MachineController {
     );
     if (p.resource !== x.resource)
       throw new ForbiddenException("Wrong resource audience");
+    const allowed = p.scopes.includes(x.permission);
+    if (allowed) await this.db.tx((q) => consumeQuota(q, p.organizationId));
     return {
       clientId: p.clientId,
       organizationId: p.organizationId,
       audience: p.audience,
-      allowed: p.scopes.includes(x.permission),
+      allowed,
     };
   }
 }

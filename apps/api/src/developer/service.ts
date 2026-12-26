@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { randomBytes, randomUUID, createHmac } from "node:crypto";
+import { assertCapacity, consumeQuota } from "../saas/quota.js";
 import { Database, type Sql } from "../platform/db.js";
 import { readSecrets } from "../platform/config.js";
 import { audit, IdentityService } from "../identity/service.js";
@@ -16,7 +17,7 @@ import {
   audience,
 } from "../protocol/client-policy.js";
 const keyPattern =
-  /^iamk_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/;
+  /^(?:iamk_|imbk_)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/;
 const digest = (id: string, secret: string) =>
   createHmac("sha256", readSecrets().otpKey)
     .update("business-api-key:v1:" + id + ":" + secret)
@@ -28,7 +29,7 @@ export class DeveloperService {
     private identities: IdentityService,
   ) {}
   async authorize(p: Principal, org: string, q: Sql = this.db) {
-    if (p.client !== "iam-developer") throw new ForbiddenException();
+    if (p.client !== "imbria-developer") throw new ForbiddenException();
     const [m] = await q.query(
       "SELECT 1 FROM memberships m JOIN organizations o ON o.id=m.organization_id JOIN identities i ON i.id=m.identity_id WHERE m.organization_id=$1 AND m.identity_id=$2 AND m.org_admin AND m.enabled AND o.enabled AND i.enabled",
       [org, p.id],
@@ -36,7 +37,7 @@ export class DeveloperService {
     if (!m) throw new ForbiddenException();
   }
   async organizations(p: Principal) {
-    if (p.client !== "iam-developer") throw new ForbiddenException();
+    if (p.client !== "imbria-developer") throw new ForbiddenException();
     return this.db.query(
       "SELECT o.id,o.name,o.slug FROM organizations o JOIN memberships m ON m.organization_id=o.id WHERE m.identity_id=$1 AND m.enabled AND m.org_admin AND o.enabled ORDER BY o.name",
       [p.id],
@@ -93,6 +94,7 @@ export class DeveloperService {
       days: number;
     },
   ) {
+    await assertCapacity(q, org, "keys");
     await this.target(q, org, input.applicationId);
     const scopes = await this.approvedScopes(
       q,
@@ -101,7 +103,7 @@ export class DeveloperService {
     );
     const id = randomUUID(),
       secret = randomBytes(32).toString("base64url"),
-      key = "iamk_" + id + "." + secret;
+      key = "imbk_" + id + "." + secret;
     const [row] = await q.query(
       "INSERT INTO developer_api_keys(id,organization_id,application_id,label,digest,preview,scopes,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,now()+$9*interval '1 day') RETURNING id,expires_at",
       [
@@ -110,7 +112,7 @@ export class DeveloperService {
         input.applicationId,
         input.label,
         digest(id, secret),
-        "iamk_" + id.slice(0, 8) + "…",
+        "imbk_" + id.slice(0, 8) + "…",
         JSON.stringify(scopes),
         p.id,
         input.days,
@@ -188,6 +190,7 @@ export class DeveloperService {
             [resource, permission],
           )
         ).length;
+      if (allowed) await consumeQuota(q, key.organization_id);
       if (allowed)
         await q.query(
           "UPDATE developer_api_keys SET use_count=use_count+1,last_used_at=now() WHERE id=$1",
@@ -213,12 +216,22 @@ export class DeveloperService {
       logoutUris: string[];
     },
   ) {
-    if (["iam-console", "iam-account", "iam-developer"].includes(x.id))
+    if (
+      [
+        "imbria-console",
+        "imbria-account",
+        "imbria-developer",
+        "iam-console",
+        "iam-account",
+        "iam-developer",
+      ].includes(x.id)
+    )
       throw new ForbiddenException();
     const secret =
       x.authType === "confidential" ? createClientSecret(x.id) : undefined;
     await this.db.tx(async (q) => {
       await this.authorize(p, org, q);
+      await assertCapacity(q, org, "apps");
       await q.query(
         "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext,secret_rotated_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7::text IS NULL THEN NULL ELSE now() END)",
         [

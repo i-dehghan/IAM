@@ -111,3 +111,32 @@ independent repository; no production deployment or real SMS sent.
 - Next ordered stages: SaaS organization onboarding, quotas/plans and configurable
   tenant branding; Enterprise operations, cache/outbox audit extraction, HA
   deployment, backup/restore and security/load testing.
+
+## 0.7.0 — SaaS enrollment and internal Imbria migration
+
+- Prior 0.6.0 hosted CI: all five jobs passed (run 51951620564, 184f0ef).
+- Organization signup verifies email with one-use encrypted notice before any
+  organization is created; owner becomes tenant admin, never platform admin.
+  Existing account requires its current password. Existing organizations retain
+  their data and remain unmetered until explicit plan assignment.
+- Additive plans, organization branding, monthly usage and DNS challenge
+  tables; tenant-lock serialized allocation and atomic monthly checks.
+  Admin controls plan definition/assignment. Developer portal shows quotas,
+  branding, and DNS ownership verification; product login uses verified
+  tenant configuration. DNS routing and TLS require operator infrastructure.
+- Internal name migration: imbria-platform, @imbria/api, @imbria/console,
+  ImbriaClient in three SDKs, internal OAuth panel client IDs and service
+  audience. Old panel IDs stay reserved; reauthentication needed. Prior API
+  key prefix remains accepted, new keys use imbk_. Existing API URL, issuer,
+  env keys, repo name and persisted data retained.
+- Real local production build and HTTP suite passed (signup/replay, tenant
+  denial, plan enforcement, monthly cap, branding and deterministic DNS TXT
+  validation, original regression). Chromium full acceptance passed after
+  rerun, including actual signup, email link, founder sign-in and portal
+  branding. Production dependency audit: zero findings. PHP/.NET builds,
+  native PostgreSQL and hosted browser CI pending at push.
+- No live email/SMS or DNS changes, no payment or deployment. Test providers
+  and DNS fixtures only. Next phase: enterprise operations, health/metrics,
+  optional cache, audit outbox and reliable workers, backup/restore test,
+  deployment manifests and security/load validation. Production HA, secrets,
+  and live providers remain infrastructure/owner-dependent.

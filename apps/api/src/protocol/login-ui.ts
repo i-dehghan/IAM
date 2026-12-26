@@ -49,8 +49,31 @@ export class LoginUiPolicy {
         "Login UI must be an operator-approved, same-site origin",
       );
   }
+  async branding(clientId: string) {
+    const [row] = await this.db.query(
+      "SELECT o.brand_name,o.brand_color FROM applications a JOIN organizations o ON o.id=a.organization_id WHERE a.id=$1 AND a.enabled AND o.enabled",
+      [clientId],
+    );
+    return row?.brand_name
+      ? {
+          name: row.brand_name,
+          color: /^#[0-9a-fA-F]{6}$/.test(row.brand_color ?? "")
+            ? row.brand_color
+            : null,
+        }
+      : null;
+  }
   async originForClient(clientId: string): Promise<string> {
-    if (["iam-console", "iam-account", "iam-developer"].includes(clientId))
+    if (
+      [
+        "imbria-console",
+        "imbria-account",
+        "imbria-developer",
+        "iam-console",
+        "iam-account",
+        "iam-developer",
+      ].includes(clientId)
+    )
       return config.origin;
     const [row] = await this.db.query(
       "SELECT a.login_ui_origin FROM applications a JOIN organizations o ON o.id=a.organization_id WHERE a.id=$1 AND a.enabled AND o.enabled",

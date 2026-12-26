@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { Database, type Sql } from "../platform/db.js";
 import { encryptCode, decryptCode } from "../notification/service.js";
-export const audience = (app: string) => "urn:iam:api:" + app;
+export const audience = (app: string) => "urn:imbria:api:" + app;
 export const createClientSecret = (id: string) => {
   const secret = randomBytes(32).toString("base64url");
   return { secret, ciphertext: encryptCode("oauth-client:" + id, secret) };

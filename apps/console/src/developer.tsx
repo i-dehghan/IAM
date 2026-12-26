@@ -140,6 +140,7 @@ export function DeveloperPortal({
           [
             ["keys", "کلیدهای API", KeyRound],
             ["clients", "OAuth Clients", ShieldCheck],
+            ["organization", "تنظیمات سازمان", Building2],
             ["docs", "مستندات اتصال", ExternalLink],
           ] as const
         ).map(([v, label, Icon]) => (
@@ -509,6 +510,9 @@ export function DeveloperPortal({
             </div>
           </section>
         )}
+        {tab === "organization" && org && (
+          <OrganizationSettings key={org} user={user} org={org} />
+        )}
         {tab === "docs" && (
           <section className="dp-panel">
             <h2>مستندات اتصال</h2>
@@ -578,5 +582,148 @@ export function DeveloperPortal({
         </Dialog.Portal>
       </Dialog.Root>
     </div>
+  );
+}
+
+function OrganizationSettings({ user, org }: { user: User; org: string }) {
+  const [info, setInfo] = useState<Row>(),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [challenge, setChallenge] = useState<Row>(),
+    [busy, setBusy] = useState(false);
+  const api = async (path = "", method = "GET", body?: Row) => {
+    const r = await fetch("/api/v1/saas/organizations/" + org + path, {
+      method,
+      headers: {
+        Authorization: "Bearer " + user.access_token,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const data = await r.json();
+    if (!r.ok)
+      throw Error(
+        typeof data.message === "string" ? data.message : "درخواست ناموفق",
+      );
+    return data;
+  };
+  const refresh = async () => setInfo(await api());
+  useEffect(() => {
+    void refresh().catch((e) => setError(e.message));
+  }, [org]);
+  const run = async (
+    e: FormEvent<HTMLFormElement>,
+    path: string,
+    method: string,
+  ) => {
+    e.preventDefault();
+    setError("");
+    setNotice("");
+    setBusy(true);
+    const body = Object.fromEntries(new FormData(e.currentTarget));
+    try {
+      const result = await api(path, method, body);
+      if (result.value) setChallenge(result);
+      else {
+        setNotice("تغییر ثبت شد.");
+        setChallenge(undefined);
+      }
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="panel">
+      <h2>تنظیمات سازمان</h2>
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {info && (
+        <>
+          <h3>پلن و سهمیه: {info.plan_id ?? "بدون محدودیت"}</h3>
+          <div className="grid gap-3 md:grid-cols-2">
+            {(
+              [
+                ["members", "کاربران"],
+                ["apps", "برنامه‌ها"],
+                ["keys", "کلیدها"],
+                ["monthly_checks", "درخواست‌های ماه"],
+              ] as const
+            ).map(([v, label]) => (
+              <div className="p-4 border rounded-xl" key={v}>
+                {label}: {Number(info[v]).toLocaleString("fa-IR")} /{" "}
+                {info[v === "monthly_checks" ? "max_checks" : "max_" + v] ??
+                  "نامحدود"}
+              </div>
+            ))}
+          </div>
+          <h3>برند سازمان</h3>
+          <form
+            className="form-grid"
+            onSubmit={(e) => run(e, "/branding", "PATCH")}
+          >
+            <label>
+              نام نمایشی
+              <input
+                name="name"
+                required
+                defaultValue={info.brand_name ?? info.name}
+              />
+            </label>
+            <label>
+              رنگ برند
+              <input
+                name="color"
+                type="color"
+                defaultValue={info.brand_color ?? "#635bff"}
+              />
+            </label>
+            <button disabled={busy}>ذخیره برند</button>
+          </form>
+          <h3>دامنه اختصاصی</h3>
+          <p>
+            اثبات مالکیت DNS؛ فعال‌سازی مسیر و TLS نیازمند تنظیم زیرساخت است.
+          </p>
+          <form
+            className="form-grid"
+            onSubmit={(e) => run(e, "/domains", "POST")}
+          >
+            <label>
+              دامنه
+              <input
+                name="hostname"
+                dir="ltr"
+                required
+                placeholder="login.example.com"
+              />
+            </label>
+            <button disabled={busy}>دریافت رکورد TXT</button>
+          </form>
+          {challenge && (
+            <div dir="ltr" className="p-3 border rounded-xl">
+              <p>{challenge.recordName}</p>
+              <code className="break-all">{challenge.value}</code>
+            </div>
+          )}
+          {(info.domains ?? []).map((d: Row) => (
+            <form
+              key={d.hostname}
+              className="form-grid"
+              onSubmit={(e) => run(e, "/domains/verify", "POST")}
+            >
+              <span dir="ltr">{d.hostname}</span>
+              <input type="hidden" name="hostname" value={d.hostname} />
+              {d.verified_at ? (
+                <span>مالکیت تأیید شد</span>
+              ) : (
+                <button disabled={busy}>بررسی DNS</button>
+              )}
+            </form>
+          ))}
+        </>
+      )}
+    </section>
   );
 }

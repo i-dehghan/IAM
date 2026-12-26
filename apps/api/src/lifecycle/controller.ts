@@ -26,7 +26,7 @@ export class LifecycleController {
     private captcha: CaptchaService,
   ) {}
   private self(r: ApiRequest) {
-    if (!["iam-account", "iam-console"].includes(r.principal.client))
+    if (!["imbria-account", "imbria-console"].includes(r.principal.client))
       throw new ForbiddenException();
     return r.principal.id;
   }

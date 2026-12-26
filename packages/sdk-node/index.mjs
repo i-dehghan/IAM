@@ -1,5 +1,5 @@
 /** Server-side IAM client. Never import client credentials into browser bundles. */
-export class IamClient {
+export class ImbriaClient {
   constructor({ issuer, clientId, clientSecret, transport = fetch }) {
     const u = new URL(issuer);
     if (
@@ -124,4 +124,4 @@ export async function checkApiKey({
 }
 
 // New product-facing name; the former API remains source-compatible.
-export { IamClient as ImbriaClient };
+export { ImbriaClient as IamClient };

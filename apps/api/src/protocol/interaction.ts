@@ -54,6 +54,7 @@ export class InteractionController {
     return {
       uid,
       apiVersion: "1",
+      branding: await this.loginUi.branding(String(i.params.client_id)),
       captcha: this.captcha.metadata(),
       mfaRequired: await this.mfa.pending(uid, String(i.params.client_id)),
       clientId: String(i.params.client_id),

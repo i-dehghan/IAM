@@ -8,7 +8,7 @@ export type EmailDeliveryOutcome = "sent" | "failed" | "unknown";
 export interface AccountEmailTransport {
   send(
     recipient: string,
-    kind: "invite" | "reset",
+    kind: "invite" | "reset" | "onboard",
     link: string,
     id: string,
   ): Promise<EmailDeliveryOutcome>;
@@ -57,14 +57,15 @@ export class SmtpAccountTransport implements AccountEmailTransport {
   }
   async send(
     recipient: string,
-    kind: "invite" | "reset",
+    kind: "invite" | "reset" | "onboard",
     link: string,
     id: string,
   ): Promise<EmailDeliveryOutcome> {
     const url = new URL(link);
     if (
       url.origin !== config.origin ||
-      url.pathname !== "/account/" + kind ||
+      url.pathname !==
+        (kind === "onboard" ? "/account/onboard/accept" : "/account/" + kind) ||
       !url.hash
     )
       return "failed";
@@ -74,15 +75,23 @@ export class SmtpAccountTransport implements AccountEmailTransport {
         from: process.env.SMTP_FROM,
         to: recipient,
         subject:
-          kind === "invite" ? "IAM — دعوت به سازمان" : "IAM — بازیابی رمز عبور",
+          kind === "onboard"
+            ? "Imbria — ثبت سازمان"
+            : kind === "invite"
+              ? "Imbria — دعوت به سازمان"
+              : "Imbria — بازیابی رمز عبور",
         text:
-          kind === "invite"
-            ? "برای پذیرش دعوت سازمان و تعیین رمز حساب، این لینک یک‌بارمصرف را باز کنید:\n" +
+          kind === "onboard"
+            ? "برای تکمیل ثبت سازمان لینک یک‌بارمصرف زیر را باز کنید:\n" +
               link +
-              "\nاگر انتظار دعوت نداشتید، این پیام را نادیده بگیرید."
-            : "برای تعیین رمز عبور جدید، این لینک یک‌بارمصرف را باز کنید:\n" +
-              link +
-              "\nاگر این درخواست از شما نبوده است، آن را نادیده بگیرید.",
+              "\nاگر این درخواست از شما نبوده است، آن را نادیده بگیرید."
+            : kind === "invite"
+              ? "برای پذیرش دعوت سازمان و تعیین رمز حساب، این لینک یک‌بارمصرف را باز کنید:\n" +
+                link +
+                "\nاگر انتظار دعوت نداشتید، این پیام را نادیده بگیرید."
+              : "برای تعیین رمز عبور جدید، این لینک یک‌بارمصرف را باز کنید:\n" +
+                link +
+                "\nاگر این درخواست از شما نبوده است، آن را نادیده بگیرید.",
         messageId: "<" + id + "@" + url.hostname + ">",
         disableFileAccess: true,
         disableUrlAccess: true,

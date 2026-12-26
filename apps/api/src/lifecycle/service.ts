@@ -15,6 +15,7 @@ import {
   audit,
 } from "../identity/service.js";
 import { encryptCode, decryptCode } from "../notification/service.js";
+import { assertCapacity } from "../saas/quota.js";
 import { revokeIdentitySessions } from "../identity/mfa.js";
 import type { Principal } from "../directory/management.js";
 
@@ -30,7 +31,7 @@ export class AccountLifecycleService {
     private identities: IdentityService,
   ) {}
   private async admin(p: Principal, organization: string) {
-    if (p.client !== "iam-console") throw new ForbiddenException();
+    if (p.client !== "imbria-console") throw new ForbiddenException();
     const user = await this.identities.user(p.id);
     if (!user) throw new UnauthorizedException();
     const allowed = await this.db.query(
@@ -159,6 +160,15 @@ export class AccountLifecycleService {
         );
         if (!active) throw new UnauthorizedException("Account has changed");
       }
+      if (
+        !(
+          await q.query(
+            "SELECT 1 FROM memberships WHERE organization_id=$1 AND identity_id=$2 AND enabled",
+            [consumed.organization_id, id],
+          )
+        ).length
+      )
+        await assertCapacity(q, consumed.organization_id, "members");
       await q.query(
         "INSERT INTO memberships(organization_id,identity_id,org_admin) VALUES($1,$2,false) ON CONFLICT DO NOTHING",
         [consumed.organization_id, id],
@@ -226,7 +236,7 @@ export class AccountLifecycleService {
   async sandbox(p: Principal) {
     const u = await this.identities.user(p.id);
     if (
-      p.client !== "iam-console" ||
+      p.client !== "imbria-console" ||
       !u?.platform_admin ||
       config.production ||
       config.emailMode !== "sandbox"

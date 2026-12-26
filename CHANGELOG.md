@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 — SaaS enrollment and Imbria internal identifiers
+
+- Email-verified organization self-service signup, owner membership and configurable plans.
+- Transactional member, application, API-key and monthly permission-check quotas.
+- Tenant branding on product sign-in, DNS TXT ownership verification and organization settings UI.
+- Primary Imbria workspace packages, OAuth panel IDs, service audience and SDK types; old panel IDs reserved, previous API keys supported. No database deletion or repository rename.
+
 ## 0.6.0 — Developer Portal, group policies and working brand
 
 - Separate tenant-only Developer Portal with Tailwind and Radix visual components.
