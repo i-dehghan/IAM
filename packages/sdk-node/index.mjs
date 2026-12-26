@@ -88,3 +88,40 @@ export class IamClient {
     await this.form("revocation_endpoint", { token });
   }
 }
+
+/** Validate a received API key against the resource server's own configured ID. */
+export async function checkApiKey({
+  origin,
+  apiKey,
+  resource,
+  permission,
+  transport = fetch,
+}) {
+  const url = new URL(origin);
+  if (
+    url.protocol !== "https:" &&
+    !(
+      url.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    )
+  )
+    throw Error("IAM origin must be HTTPS");
+  const r = await transport(url.origin + "/api/v1/service/api-key/check", {
+    method: "POST",
+    redirect: "error",
+    headers: {
+      authorization: "ApiKey " + apiKey,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ resource, permission }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) return { allowed: false };
+  const result = await r.json();
+  return result.resource === resource && result.allowed === true
+    ? result
+    : { allowed: false };
+}
+
+// New product-facing name; the former API remains source-compatible.
+export { IamClient as ImbriaClient };

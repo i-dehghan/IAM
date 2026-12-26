@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.5.0, development foundation with OAuth service and confidential clients. Initial implementation on a new,
+Version: 0.6.0, development foundation with Developer Portal and group policies. Initial implementation on a new,
 independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -91,3 +91,23 @@ independent repository; no production deployment or real SMS sent.
   source supplied, runtime verification pending if toolchains unavailable.
 - Next: organization Developer Portal and hash-only API keys with scoped usage,
   groups and advanced policy, then SaaS onboarding and enterprise operations.
+
+## 0.6.0 — organization developer portal and advanced ACL
+
+- Prior 0.5.0 CI green on 88c06bd, including .NET SDK build and PHP syntax/Composer check.
+- Separate developer client and panel; organization admin membership required,
+  no platform-wide privilege merely from a platform role. Create/rotate OAuth
+  clients, issue/rotate/revoke hash-only API keys scoped to product permissions,
+  1–90 day expiry, usage counters and last-used time.
+- Group-based roles and explicit per-identity allow/deny overrides; deny wins,
+  resource authorization re-evaluates current DB policy.
+- Tailwind utilities and Radix dialog in the new portal; legacy styles preserved.
+  Imbria is a configurable working display name, not a cleared external trademark.
+- Actual local API/build/Chromium passed: portal login SSO, tenant access denied
+  cross-tenant, one-time key show, consumption counter, rotation/revocation,
+  group grant and immediate explicit deny/removal, original regression.
+  Node alias ImbriaClient verified. Hosted CI pending; .NET/PHP alias checked in CI.
+- Additive database tables/indices only. No production deployment or real delivery.
+- Next ordered stages: SaaS organization onboarding, quotas/plans and configurable
+  tenant branding; Enterprise operations, cache/outbox audit extraction, HA
+  deployment, backup/restore and security/load testing.

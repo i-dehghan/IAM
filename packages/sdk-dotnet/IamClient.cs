@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace Iam.Client;
 
 /// <summary>Server-side OAuth, explicit resource audience. Supply a trusted HttpClient with redirects disabled.</summary>
-public sealed class IamClient(HttpClient http, string issuer, string clientId, string clientSecret)
+public class IamClient(HttpClient http, string issuer, string clientId, string clientSecret)
 {
     private readonly string _issuer = issuer.TrimEnd('/');
     private JsonElement? _metadata;

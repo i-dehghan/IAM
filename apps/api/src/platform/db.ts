@@ -31,6 +31,12 @@ CREATE TABLE IF NOT EXISTS roles (id uuid PRIMARY KEY, application_id text REFER
 CREATE TABLE IF NOT EXISTS permissions (application_id text REFERENCES applications(id), code text NOT NULL, PRIMARY KEY(application_id,code));
 CREATE TABLE IF NOT EXISTS role_permissions (role_id uuid, application_id text, code text, PRIMARY KEY(role_id,code), FOREIGN KEY(role_id,application_id) REFERENCES roles(id,application_id), FOREIGN KEY(application_id,code) REFERENCES permissions(application_id,code));
 CREATE TABLE IF NOT EXISTS assignments (identity_id uuid REFERENCES identities(id), role_id uuid REFERENCES roles(id), PRIMARY KEY(identity_id,role_id));
+CREATE TABLE IF NOT EXISTS developer_api_keys (id uuid PRIMARY KEY,organization_id uuid NOT NULL REFERENCES organizations(id),application_id text NOT NULL REFERENCES applications(id),label text NOT NULL,digest text UNIQUE NOT NULL,preview text NOT NULL,scopes jsonb NOT NULL,created_by uuid NOT NULL REFERENCES identities(id),created_at timestamptz NOT NULL DEFAULT now(),expires_at timestamptz NOT NULL,revoked_at timestamptz,last_used_at timestamptz,use_count bigint NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS developer_api_keys_org_idx ON developer_api_keys(organization_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS access_groups (id uuid PRIMARY KEY,organization_id uuid NOT NULL REFERENCES organizations(id),name text NOT NULL,UNIQUE(organization_id,name));
+CREATE TABLE IF NOT EXISTS access_group_members (group_id uuid REFERENCES access_groups(id),identity_id uuid REFERENCES identities(id),PRIMARY KEY(group_id,identity_id));
+CREATE TABLE IF NOT EXISTS access_group_roles (group_id uuid REFERENCES access_groups(id),role_id uuid REFERENCES roles(id),PRIMARY KEY(group_id,role_id));
+CREATE TABLE IF NOT EXISTS access_overrides (identity_id uuid REFERENCES identities(id),application_id text,code text,allowed boolean NOT NULL,PRIMARY KEY(identity_id,application_id,code),FOREIGN KEY(application_id,code) REFERENCES permissions(application_id,code));
 CREATE TABLE IF NOT EXISTS oidc_records (model text NOT NULL, id text NOT NULL, payload jsonb NOT NULL, expires_at timestamptz, PRIMARY KEY(model,id));
 CREATE INDEX IF NOT EXISTS oidc_grant_idx ON oidc_records ((payload->>'grantId'));
 CREATE INDEX IF NOT EXISTS oidc_uid_idx ON oidc_records ((payload->>'uid'));

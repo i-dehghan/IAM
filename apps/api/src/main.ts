@@ -21,6 +21,7 @@ import { OidcService } from "./protocol/service.js";
 import { PersistenceModule } from "./platform/module.js";
 import { ProtocolModule } from "./protocol/module.js";
 import { DirectoryModule } from "./directory/module.js";
+import { DeveloperModule } from "./developer/module.js";
 import { LifecycleModule } from "./lifecycle/module.js";
 import { FederationModule } from "./federation/module.js";
 import { config, root } from "./platform/config.js";
@@ -41,6 +42,8 @@ class ShellController {
     "console/callback",
     "account",
     "account/callback",
+    "developer",
+    "developer/callback",
     "account/invite",
     "account/reset",
     "account/recover",
@@ -62,6 +65,7 @@ class ShellController {
     DirectoryModule,
     FederationModule,
     LifecycleModule,
+    DeveloperModule,
   ],
   controllers: [ShellController],
 })

@@ -50,7 +50,8 @@ export class LoginUiPolicy {
       );
   }
   async originForClient(clientId: string): Promise<string> {
-    if (["iam-console", "iam-account"].includes(clientId)) return config.origin;
+    if (["iam-console", "iam-account", "iam-developer"].includes(clientId))
+      return config.origin;
     const [row] = await this.db.query(
       "SELECT a.login_ui_origin FROM applications a JOIN organizations o ON o.id=a.organization_id WHERE a.id=$1 AND a.enabled AND o.enabled",
       [clientId],

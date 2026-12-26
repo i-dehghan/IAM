@@ -1,10 +1,10 @@
-# IAM Platform | پلتفرم هویت و دسترسی
+# Imbria (working name) | پلتفرم هویت و دسترسی
 
 A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.5.0 – OAuth service and confidential client foundation. Not approved for production.**
+**0.6.0 – developer portal and access policy foundation. Not approved for production.**
 
 ## Run locally (Windows / Linux / macOS)
 
@@ -120,3 +120,14 @@ confidential credential, or a machine client with explicit resource audience
 and approved scopes. Introspection only discloses active tokens to their
 authorized client or confidential target resource. SDK source for Node, .NET
 and Laravel is in `packages/`. See [OAuth client guide](docs/api/OAUTH_CLIENTS_FA.md).
+
+## Developer Portal
+
+The separate organization-scoped portal is available at `/developer`. It can
+issue, rotate and revoke scoped hash-only API credentials, view usage and
+register OAuth clients. The portal uses Tailwind and Radix Dialog without
+resetting the legacy styles. See [Developer Portal and access policy guide](docs/api/DEVELOPER_PORTAL_FA.md).
+
+Imbria is a configurable internal display name only; repository IAM, OIDC
+issuer/client identifiers and API paths remain unchanged. Formal trademark
+clearance and domain ownership have not been established.

@@ -32,6 +32,8 @@ import {
 import "@fontsource/vazirmatn/400.css";
 import "@fontsource/vazirmatn/700.css";
 import "./style.css";
+import { PRODUCT_NAME } from "./brand";
+import { DeveloperPortal } from "./developer";
 const origin = location.origin;
 const path = location.pathname;
 const client = path.startsWith("/client-a")
@@ -40,13 +42,17 @@ const client = path.startsWith("/client-a")
     ? "client-b"
     : path.startsWith("/account")
       ? "iam-account"
-      : "iam-console";
+      : path.startsWith("/developer")
+        ? "iam-developer"
+        : "iam-console";
 const base =
   client === "iam-console"
     ? "/console"
     : client === "iam-account"
       ? "/account"
-      : "/" + client;
+      : client === "iam-developer"
+        ? "/developer"
+        : "/" + client;
 const manager = new UserManager({
   authority: origin + "/oidc",
   client_id: client,
@@ -68,7 +74,8 @@ function Brand() {
       </div>
       <div>
         <strong>
-          IAM<span> /</span> PLATFORM
+          {PRODUCT_NAME}
+          <span> /</span> IAM
         </strong>
         <small>زیرساخت هویت و دسترسی</small>
       </div>
@@ -464,6 +471,15 @@ function App() {
         </main>
       </div>
     );
+  if (client === "iam-developer")
+    return (
+      <DeveloperPortal
+        user={user}
+        onLogout={() => {
+          void manager.signoutRedirect();
+        }}
+      />
+    );
   return client === "iam-account" ? (
     <AccountSecurity user={user} />
   ) : (
@@ -733,6 +749,7 @@ function Console({ user }: { user: User }) {
     [mailEnabled, setMailEnabled] = useState(false),
     [mail, setMail] = useState<Row[]>([]),
     [providers, setProviders] = useState<Row>(),
+    [groups, setGroups] = useState<Row[]>([]),
     [newClientSecret, setNewClientSecret] = useState<Row>(),
     [invites, setInvites] = useState<Row[]>([]),
     [access, setAccess] = useState<Row>(),
@@ -764,6 +781,9 @@ function Console({ user }: { user: User }) {
     setApps(a);
     setMembers(m);
     setEvents(e);
+    api(orgPath + "/groups")
+      .then(setGroups)
+      .catch(() => setGroups([]));
     api(orgPath + "/invitations")
       .then(setInvites)
       .catch(() => setInvites([]));
@@ -870,6 +890,7 @@ function Console({ user }: { user: User }) {
     ["dashboard", "نمای کلی", LayoutGrid],
     ["organizations", "سازمان‌ها", Building2],
     ["users", "کاربران", Users],
+    ["groups", "گروه‌های دسترسی", Users],
     ["applications", "محصولات و Clientها", Layers],
     ["roles", "نقش‌ها و دسترسی", KeyRound],
     ["sessions", "نشست‌های فعال", Lock],
@@ -1137,6 +1158,172 @@ function Console({ user }: { user: User }) {
                 </button>
               )}
             />
+          </section>
+        )}
+
+        {tab === "groups" && (
+          <section className="panel">
+            <h2>گروه‌های دسترسی سازمان</h2>
+            {org && (
+              <>
+                <form
+                  className="form-grid"
+                  onSubmit={(e) =>
+                    form(e, (v) =>
+                      mutate(orgPath + "/groups", { name: v.name }),
+                    )
+                  }
+                >
+                  <Field label="نام گروه" name="name" />
+                  <button>ایجاد گروه</button>
+                </form>
+                <Records rows={groups} cols={["name", "members", "roles"]} />
+                <h3>مدیریت عضویت گروه</h3>
+                <form
+                  className="form-grid"
+                  onSubmit={(e) =>
+                    form(e, (v) =>
+                      mutate(orgPath + "/groups/" + v.group + "/members", {
+                        identityId: v.identityId,
+                        enabled: v.enabled === "true",
+                      }),
+                    )
+                  }
+                >
+                  <label>
+                    گروه
+                    <select name="group" required>
+                      <option value="">انتخاب</option>
+                      {groups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    کاربر
+                    <select name="identityId" required>
+                      <option value="">انتخاب</option>
+                      {members.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    عملیات
+                    <select name="enabled">
+                      <option value="true">افزودن</option>
+                      <option value="false">حذف عضویت</option>
+                    </select>
+                  </label>
+                  <button>ذخیره</button>
+                </form>
+                <h3>نقش گروه در محصول</h3>
+                <label>
+                  محصول
+                  <select value={app} onChange={(e) => setApp(e.target.value)}>
+                    {apps
+                      .filter((a) => a.auth_type !== "machine")
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <form
+                  className="form-grid"
+                  onSubmit={(e) =>
+                    form(e, (v) =>
+                      mutate(orgPath + "/groups/" + v.group + "/roles", {
+                        roleId: v.roleId,
+                        enabled: v.enabled === "true",
+                      }),
+                    )
+                  }
+                >
+                  <label>
+                    گروه
+                    <select name="group" required>
+                      <option value="">انتخاب</option>
+                      {groups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    نقش
+                    <select name="roleId" required>
+                      <option value="">انتخاب</option>
+                      {roles.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    عملیات
+                    <select name="enabled">
+                      <option value="true">تخصیص</option>
+                      <option value="false">حذف</option>
+                    </select>
+                  </label>
+                  <button>ذخیره نقش</button>
+                </form>
+                <h3>سیاست اختصاصی کاربر (Deny مقدم است)</h3>
+                {app && (
+                  <form
+                    className="form-grid"
+                    onSubmit={(e) =>
+                      form(e, (v) =>
+                        mutate(
+                          orgPath +
+                            "/applications/" +
+                            app +
+                            "/permission-overrides",
+                          {
+                            identityId: v.identityId,
+                            code: v.code,
+                            decision:
+                              v.decision === "none"
+                                ? null
+                                : v.decision === "allow",
+                          },
+                        ),
+                      )
+                    }
+                  >
+                    <label>
+                      کاربر
+                      <select name="identityId" required>
+                        <option value="">انتخاب</option>
+                        {members.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <Field label="مجوز (Permission Code)" name="code" ltr />
+                    <label>
+                      تصمیم
+                      <select name="decision">
+                        <option value="deny">عدم اجازه</option>
+                        <option value="allow">اجازه</option>
+                        <option value="none">حذف استثنا</option>
+                      </select>
+                    </label>
+                    <button>ثبت سیاست</button>
+                  </form>
+                )}
+              </>
+            )}
           </section>
         )}
         {tab === "applications" && (
@@ -1571,6 +1758,8 @@ function Field({
   );
 }
 const titles: Row = {
+  members: "اعضا",
+  roles: "نقش‌ها",
   auth_type: "نوع Client",
   machine_target_id: "مقصد سرویس",
   mode: "حالت",

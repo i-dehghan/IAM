@@ -1,0 +1,582 @@
+import { useState, useEffect, type FormEvent } from "react";
+import type { User } from "oidc-client-ts";
+import * as Dialog from "@radix-ui/react-dialog";
+import {
+  KeyRound,
+  Code2,
+  Building2,
+  ShieldCheck,
+  Plus,
+  Activity,
+  LogOut,
+  Copy,
+  ExternalLink,
+} from "lucide-react";
+import "./developer.css";
+import { PRODUCT_NAME } from "./brand";
+type Row = Record<string, any>;
+const fa = (v: number) => v.toLocaleString("fa-IR");
+export function DeveloperPortal({
+  user,
+  onLogout,
+}: {
+  user: User;
+  onLogout: () => void;
+}) {
+  const [orgs, setOrgs] = useState<Row[]>([]),
+    [org, setOrg] = useState(""),
+    [apps, setApps] = useState<Row[]>([]),
+    [keys, setKeys] = useState<Row[]>([]),
+    [app, setApp] = useState(""),
+    [scopeOptions, setScopeOptions] = useState<Row[]>([]),
+    [selected, setSelected] = useState<string[]>([]),
+    [tab, setTab] = useState("keys"),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [revealed, setRevealed] = useState<Row>(),
+    [notice, setNotice] = useState("");
+  const api = async (path: string, body?: Row) => {
+    const r = await fetch("/api/v1/developer" + path, {
+      method: body ? "POST" : "GET",
+      headers: {
+        Authorization: "Bearer " + user.access_token,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const x = await r.json();
+    if (!r.ok)
+      throw Error(typeof x.message === "string" ? x.message : "درخواست ناموفق");
+    return x;
+  };
+  const root = "/organizations/" + org;
+  async function refresh() {
+    if (!org) return;
+    const [a, k] = await Promise.all([
+      api(root + "/applications"),
+      api(root + "/api-keys"),
+    ]);
+    setApps(a);
+    setKeys(k);
+    setApp((v) =>
+      a.some((x: Row) => x.id === v && x.auth_type !== "machine")
+        ? v
+        : (a.find((x: Row) => x.auth_type !== "machine" && x.enabled)?.id ??
+          ""),
+    );
+  }
+  useEffect(() => {
+    api("/organizations")
+      .then((a) => {
+        setOrgs(a);
+        setOrg(a[0]?.id ?? "");
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+  useEffect(() => {
+    setApps([]);
+    setKeys([]);
+    setScopeOptions([]);
+    setSelected([]);
+    setRevealed(undefined);
+    refresh().catch((e) => setError(e.message));
+  }, [org]);
+  useEffect(() => {
+    setSelected([]);
+    setScopeOptions([]);
+    if (org && app)
+      api(root + "/applications/" + app + "/scopes")
+        .then(setScopeOptions)
+        .catch((e) => setError(e.message));
+  }, [org, app]);
+  async function mutate(path: string, body: Row, show = false) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await api(path, body);
+      if (show) setRevealed(result);
+      await refresh();
+      setNotice("تغییرات ثبت شد.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function form(
+    e: FormEvent<HTMLFormElement>,
+    submit: (v: Record<string, string>) => void,
+  ) {
+    e.preventDefault();
+    submit(
+      Object.fromEntries(new FormData(e.currentTarget)) as Record<
+        string,
+        string
+      >,
+    );
+  }
+  const active = keys.filter(
+    (k) => !k.revoked_at && new Date(k.expires_at) > new Date(),
+  );
+  return (
+    <div
+      dir="rtl"
+      className="developer-page grid grid-cols-1 lg:grid-cols-[245px_minmax(0,1fr)]"
+    >
+      <aside className="dp-sidebar">
+        <div className="dp-brand">
+          <div className="dp-brand-mark">
+            <Code2 />
+          </div>
+          <div>
+            <strong>{PRODUCT_NAME} Developer</strong>
+            <small className="block text-xs text-slate-400 mt-1">
+              پرتال توسعه‌دهندگان سازمانی
+            </small>
+          </div>
+        </div>
+        {(
+          [
+            ["keys", "کلیدهای API", KeyRound],
+            ["clients", "OAuth Clients", ShieldCheck],
+            ["docs", "مستندات اتصال", ExternalLink],
+          ] as const
+        ).map(([v, label, Icon]) => (
+          <button
+            key={v}
+            className={"dp-nav " + (tab === v ? "active" : "")}
+            onClick={() => {
+              setTab(v);
+              setRevealed(undefined);
+            }}
+          >
+            <Icon size={20} />
+            {label}
+          </button>
+        ))}
+        <button className="dp-nav" onClick={onLogout}>
+          <LogOut size={18} /> خروج از پرتال
+        </button>
+      </aside>
+      <main className="dp-content">
+        <header className="flex items-center justify-between flex-wrap gap-4 mb-7">
+          <div>
+            <p className="text-xs">DEVELOPER WORKSPACE</p>
+            <h1 className="text-2xl font-bold mt-1">مدیریت اتصال سرویس‌ها</h1>
+          </div>
+          <label className="flex flex-row items-center gap-2">
+            <Building2 size={20} />
+            <select
+              aria-label="سازمان پرتال"
+              value={org}
+              onChange={(e) => setOrg(e.target.value)}
+            >
+              <option value="">انتخاب سازمان</option>
+              {orgs.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="dp-secondary"
+            onClick={() => refresh().catch((e) => setError(e.message))}
+          >
+            به‌روزرسانی مصرف
+          </button>
+        </header>
+        {error && (
+          <div role="alert" className="notice">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div role="status" className="success">
+            {notice}
+          </div>
+        )}
+        <div className="dp-hero flex justify-between items-center gap-4 mb-5">
+          <div>
+            <p className="text-xs tracking-widest">SECURE INTEGRATIONS</p>
+            <h2 className="text-2xl font-bold mt-3">
+              یک مرکز برای همه یکپارچه‌سازی‌ها
+            </h2>
+            <p>
+              کلیدهای محدود به محصول، حسابرسی و دسترسی مستقل برای سازمان شما.
+            </p>
+          </div>
+          <ShieldCheck
+            size={56}
+            strokeWidth={1.2}
+            className="hidden sm:block"
+          />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+          {[
+            [active.length, "کلید فعال", KeyRound],
+            [apps.length, "محصول", Code2],
+            [
+              keys.reduce((a, k) => a + Number(k.use_count), 0),
+              "درخواست مجاز",
+              Activity,
+            ],
+          ].map(([n, label, I]: any) => (
+            <article key={label} className="dp-metric">
+              <I size={22} color="#45d7cf" />
+              <strong>{fa(n)}</strong>
+              <small>{label}</small>
+            </article>
+          ))}
+        </div>
+        {tab === "keys" && (
+          <section className="dp-panel">
+            <h2>کلیدهای API</h2>
+            {org && (
+              <form
+                className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6"
+                onSubmit={(e) =>
+                  form(e, (v) =>
+                    mutate(
+                      root + "/api-keys",
+                      {
+                        label: v.label,
+                        applicationId: app,
+                        scopes: selected,
+                        days: Number(v.days),
+                      },
+                      true,
+                    ),
+                  )
+                }
+              >
+                <label>
+                  نام کلید
+                  <input
+                    name="label"
+                    required
+                    placeholder="سرویس یکپارچه‌سازی"
+                  />
+                </label>
+                <label>
+                  محصول مقصد
+                  <select
+                    aria-label="محصول مقصد"
+                    value={app}
+                    onChange={(e) => setApp(e.target.value)}
+                    required
+                  >
+                    <option value="">انتخاب</option>
+                    {apps
+                      .filter((a) => a.enabled && a.auth_type !== "machine")
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <div>
+                  <p className="text-sm mb-2">مجوزهای مجاز محصول</p>
+                  <div className="flex flex-wrap gap-2">
+                    {scopeOptions.map((s) => (
+                      <label key={s.code} className="switch">
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(s.code)}
+                          onChange={(e) =>
+                            setSelected((v) =>
+                              e.target.checked
+                                ? [...v, s.code]
+                                : v.filter((x) => x !== s.code),
+                            )
+                          }
+                        />
+                        <code dir="ltr">{s.code}</code>
+                      </label>
+                    ))}
+                  </div>
+                  {!scopeOptions.length && (
+                    <p className="text-xs">
+                      ابتدا مجوز محصول در IAM تعریف شود.
+                    </p>
+                  )}
+                </div>
+                <label>
+                  اعتبار (روز، حداکثر ۹۰)
+                  <input
+                    type="number"
+                    name="days"
+                    min={1}
+                    max={90}
+                    defaultValue={30}
+                    required
+                  />
+                </label>
+                <button
+                  className="dp-button"
+                  disabled={busy || !app || !selected.length}
+                >
+                  <Plus size={18} /> ساخت API Key
+                </button>
+              </form>
+            )}
+            <div className="table-scroll">
+              {!keys.length ? (
+                <div className="dp-empty">هنوز کلیدی ساخته نشده است.</div>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      {[
+                        "نام",
+                        "محصول",
+                        "پیشوند",
+                        "مجوز",
+                        "مصرف",
+                        "وضعیت",
+                        "عملیات",
+                      ].map((x) => (
+                        <th key={x}>{x}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {keys.map((k) => (
+                      <tr key={k.id}>
+                        <td>{k.label}</td>
+                        <td>{k.application_id}</td>
+                        <td dir="ltr">{k.preview}</td>
+                        <td>{k.scopes.join("، ")}</td>
+                        <td>
+                          {fa(Number(k.use_count))}
+                          <small className="block text-xs text-slate-400">
+                            {k.last_used_at
+                              ? new Date(k.last_used_at).toLocaleString("fa-IR")
+                              : "بدون مصرف"}
+                          </small>
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              "dp-pill " +
+                              (active.some((a) => a.id === k.id) ? "" : "off")
+                            }
+                          >
+                            {k.revoked_at
+                              ? "ابطال‌شده"
+                              : new Date(k.expires_at) <= new Date()
+                                ? "منقضی"
+                                : "فعال"}
+                          </span>
+                          <small className="block text-xs mt-1">
+                            {new Date(k.expires_at).toLocaleDateString("fa-IR")}
+                          </small>
+                        </td>
+                        <td>
+                          {!k.revoked_at && (
+                            <div className="flex gap-2">
+                              <button
+                                className="dp-secondary small"
+                                onClick={() => {
+                                  if (window.confirm("کلید قبلی ابطال شود؟"))
+                                    mutate(
+                                      root + "/api-keys/" + k.id + "/rotate",
+                                      { days: 30 },
+                                      true,
+                                    );
+                                }}
+                              >
+                                چرخش
+                              </button>
+                              <button
+                                className="danger small"
+                                onClick={() => {
+                                  if (window.confirm("کلید ابطال شود؟"))
+                                    mutate(
+                                      root + "/api-keys/" + k.id + "/revoke",
+                                      {},
+                                    );
+                                }}
+                              >
+                                ابطال
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
+        )}
+        {tab === "clients" && (
+          <section className="dp-panel">
+            <h2>Clientهای OAuth</h2>
+            {org && (
+              <form
+                className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6"
+                onSubmit={(e) =>
+                  form(e, (v) =>
+                    mutate(
+                      root + "/applications",
+                      {
+                        id: v.id,
+                        name: v.name,
+                        authType: v.authType,
+                        redirectUris: [v.redirect],
+                        logoutUris: v.logout ? [v.logout] : [],
+                      },
+                      true,
+                    ),
+                  )
+                }
+              >
+                <label>
+                  نام
+                  <input name="name" required />
+                </label>
+                <label>
+                  Client ID
+                  <input name="id" dir="ltr" required />
+                </label>
+                <label>
+                  نوع Client
+                  <select name="authType">
+                    <option value="public">Public</option>
+                    <option value="confidential">Confidential</option>
+                  </select>
+                </label>
+                <label>
+                  Redirect URI
+                  <input name="redirect" dir="ltr" required />
+                </label>
+                <label>
+                  Logout URI
+                  <input name="logout" dir="ltr" />
+                </label>
+                <button className="dp-button" disabled={busy}>
+                  ثبت Client
+                </button>
+              </form>
+            )}
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    {["نام", "شناسه", "نوع", "عملیات"].map((x) => (
+                      <th key={x}>{x}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {apps.map((a) => (
+                    <tr key={a.id}>
+                      <td>{a.name}</td>
+                      <td>{a.id}</td>
+                      <td>{a.auth_type}</td>
+                      <td>
+                        {a.auth_type !== "public" && (
+                          <button
+                            className="dp-secondary small"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  "توکن‌های قبلی این Client ابطال می‌شوند. ادامه؟",
+                                )
+                              )
+                                mutate(
+                                  root +
+                                    "/applications/" +
+                                    a.id +
+                                    "/rotate-secret",
+                                  {},
+                                  true,
+                                );
+                            }}
+                          >
+                            چرخش Secret
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+        {tab === "docs" && (
+          <section className="dp-panel">
+            <h2>مستندات اتصال</h2>
+            <div className="grid gap-3">
+              <a
+                className="dp-secondary p-4 rounded-lg"
+                href="/api/v1/auth/openapi.json"
+                target="_blank"
+                rel="noreferrer"
+              >
+                OpenAPI JSON
+              </a>
+              <a
+                className="dp-secondary p-4 rounded-lg"
+                href="https://github.com/i-dehghan/IAM/blob/main/docs/api/OAUTH_CLIENTS_FA.md"
+                target="_blank"
+                rel="noreferrer"
+              >
+                راهنمای OAuth و SDK
+              </a>
+              <a
+                className="dp-secondary p-4 rounded-lg"
+                href="https://github.com/i-dehghan/IAM/blob/main/docs/api/DEVELOPER_PORTAL_FA.md"
+                target="_blank"
+                rel="noreferrer"
+              >
+                راهنمای API Key و مصرف
+              </a>
+            </div>
+          </section>
+        )}
+      </main>
+      <Dialog.Root
+        open={!!(revealed?.key || revealed?.clientSecret)}
+        onOpenChange={(v) => {
+          if (!v) setRevealed(undefined);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="dp-dialog-overlay" />
+          <Dialog.Content className="dp-dialog">
+            <Dialog.Title>کلید جدید، فقط همین یک‌بار</Dialog.Title>
+            <Dialog.Description>
+              کلید را در Secret Store سرویس ذخیره کنید. پس از بستن، قابل مشاهده
+              نیست.
+            </Dialog.Description>
+            <code aria-label="کلید ایجاد شده">
+              {revealed?.key ?? revealed?.clientSecret}
+            </code>
+            <div className="flex gap-2 mt-4">
+              <button
+                className="dp-button"
+                onClick={() =>
+                  navigator.clipboard
+                    .writeText(revealed?.key ?? revealed?.clientSecret ?? "")
+                    .then(() => setNotice("کپی شد"))
+                    .catch(() => setError("کپی ناموفق"))
+                }
+              >
+                <Copy size={17} /> کپی
+              </button>
+              <Dialog.Close asChild>
+                <button className="dp-secondary">بستن و فراموش کردن</button>
+              </Dialog.Close>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </div>
+  );
+}

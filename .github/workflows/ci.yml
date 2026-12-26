@@ -73,5 +73,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: php -v && php -l packages/sdk-laravel/src/IamClient.php
+      - run: php -v && php -l packages/sdk-laravel/src/IamClient.php && php -l packages/sdk-laravel/src/ImbriaClient.php
       - run: composer validate --no-check-publish packages/sdk-laravel/composer.json

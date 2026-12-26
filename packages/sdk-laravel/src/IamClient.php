@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 /** Server-side IAM client. Store credentials in protected Laravel config, not frontend JS. */
-final class IamClient
+class IamClient
 {
     private ?array $metadata = null;
     private readonly string $issuer;

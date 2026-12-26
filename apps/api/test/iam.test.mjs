@@ -163,7 +163,9 @@ async function login(
       ? "/console"
       : client === "iam-account"
         ? "/account"
-        : "/" + client) +
+        : client === "iam-developer"
+          ? "/developer"
+          : "/" + client) +
     "/callback";
   const verifier = randomBytes(32).toString("base64url"),
     challenge = createHash("sha256").update(verifier).digest("base64url"),
@@ -302,6 +304,203 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     );
     assert.equal(adminList.status, 200);
     assert.equal(allOrgs.length, 2);
+    // Separate Developer Portal is scoped only to enabled organization-admin membership.
+    const developerBrowser = new Browser();
+    const developer = await login(developerBrowser, "iam-developer");
+    const devToken = developer.tokens.access_token;
+    const [devOrgs, devList] = await developerBrowser.json(
+      "/api/v1/developer/organizations",
+      undefined,
+      devToken,
+    );
+    assert.equal(devOrgs.status, 200);
+    assert.equal(devList.length, 1);
+    assert.equal(devList[0].id, org);
+    const [devCross] = await developerBrowser.json(
+      "/api/v1/developer/organizations/" + org2 + "/api-keys",
+      undefined,
+      devToken,
+    );
+    assert.equal(devCross.status, 403);
+    const [devControl] = await developerBrowser.json(
+      "/api/v1/organizations",
+      undefined,
+      devToken,
+    );
+    assert.equal(devControl.status, 403);
+    const devRoot = "/api/v1/developer/organizations/" + org;
+    const [keyResult, key] = await developerBrowser.json(
+      devRoot + "/api-keys",
+      {
+        label: "Service key",
+        applicationId: "client-a",
+        scopes: ["orders.read"],
+        days: 30,
+      },
+      devToken,
+    );
+    assert.equal(keyResult.status, 201);
+    assert.match(key.key, /^iamk_.+\.[A-Za-z0-9_-]{43}$/);
+    const [, keys] = await developerBrowser.json(
+      devRoot + "/api-keys",
+      undefined,
+      devToken,
+    );
+    assert.equal(keys.length, 1);
+    assert.equal(keys[0].digest, undefined);
+    assert.equal(keys[0].key, undefined);
+    const apiKeyCheck = (raw, resource, permission) =>
+      fetch(config.origin + "/api/v1/service/api-key/check", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "ApiKey " + raw,
+        },
+        body: JSON.stringify({ resource, permission }),
+      });
+    const keyAllowed = await apiKeyCheck(key.key, "client-a", "orders.read");
+    assert.equal(keyAllowed.status, 201);
+    assert.equal((await keyAllowed.json()).allowed, true);
+    const keyDenied = await apiKeyCheck(key.key, "client-a", "orders.write");
+    assert.equal((await keyDenied.json()).allowed, false);
+    assert.equal(
+      (await apiKeyCheck(key.key, "client-b", "orders.read")).status,
+      403,
+    );
+    const [, usedKeys] = await developerBrowser.json(
+      devRoot + "/api-keys",
+      undefined,
+      devToken,
+    );
+    assert.equal(usedKeys[0].use_count, "1");
+    const [rotateKey, replacementKey] = await developerBrowser.json(
+      devRoot + "/api-keys/" + key.id + "/rotate",
+      { days: 30 },
+      devToken,
+    );
+    assert.equal(rotateKey.status, 201);
+    assert.notEqual(replacementKey.key, key.key);
+    assert.equal(
+      (await apiKeyCheck(key.key, "client-a", "orders.read")).status,
+      401,
+    );
+    const [keyRevoked] = await developerBrowser.json(
+      devRoot + "/api-keys/" + replacementKey.id + "/revoke",
+      {},
+      devToken,
+    );
+    assert.equal(keyRevoked.status, 201);
+    assert.equal(
+      (await apiKeyCheck(replacementKey.key, "client-a", "orders.read")).status,
+      401,
+    );
+    const [clientCreated, devClient] = await developerBrowser.json(
+      devRoot + "/applications",
+      {
+        id: "developer-client",
+        name: "Developer client",
+        authType: "confidential",
+        redirectUris: [config.origin + "/developer-client/callback"],
+      },
+      devToken,
+    );
+    assert.equal(clientCreated.status, 201);
+    assert.ok(devClient.clientSecret);
+    // Groups and explicit deny override evaluated on every permission request.
+    const oauthToken = (await login(new Browser(), "client-a")).tokens
+      .access_token;
+    const [newRole, newRoleData] = await consoleBrowser.json(
+      "/api/v1/organizations/" + org + "/applications/client-a/roles",
+      { name: "Group writer", permissions: ["orders.write"] },
+      management.tokens.access_token,
+    );
+    assert.equal(newRole.status, 201);
+    const [groupResult, group] = await consoleBrowser.json(
+      "/api/v1/organizations/" + org + "/groups",
+      { name: "Operations" },
+      management.tokens.access_token,
+    );
+    assert.equal(groupResult.status, 201);
+    const groupPath = "/api/v1/organizations/" + org + "/groups/" + group.id;
+    assert.equal(
+      (
+        await consoleBrowser.json(
+          groupPath + "/members",
+          { identityId: member, enabled: true },
+          management.tokens.access_token,
+        )
+      )[0].status,
+      201,
+    );
+    assert.equal(
+      (
+        await consoleBrowser.json(
+          groupPath + "/roles",
+          { roleId: newRoleData.id, enabled: true },
+          management.tokens.access_token,
+        )
+      )[0].status,
+      201,
+    );
+    const [, effective] = await browser.json(
+      "/api/v1/access/me",
+      undefined,
+      oauthToken,
+    );
+    assert.deepEqual(effective.permissions, ["orders.read", "orders.write"]);
+    const overrides =
+      "/api/v1/organizations/" +
+      org +
+      "/applications/client-a/permission-overrides";
+    assert.equal(
+      (
+        await consoleBrowser.json(
+          overrides,
+          { identityId: member, code: "orders.write", decision: false },
+          management.tokens.access_token,
+        )
+      )[0].status,
+      201,
+    );
+    const [, deniedOverride] = await browser.json(
+      "/api/v1/access/me",
+      undefined,
+      oauthToken,
+    );
+    assert.deepEqual(deniedOverride.permissions, ["orders.read"]);
+    assert.equal(
+      (
+        await consoleBrowser.json(
+          overrides,
+          { identityId: member, code: "orders.write", decision: null },
+          management.tokens.access_token,
+        )
+      )[0].status,
+      201,
+    );
+    const [, restored] = await browser.json(
+      "/api/v1/access/me",
+      undefined,
+      oauthToken,
+    );
+    assert.ok(restored.permissions.includes("orders.write"));
+    assert.equal(
+      (
+        await consoleBrowser.json(
+          groupPath + "/roles",
+          { roleId: newRoleData.id, enabled: false },
+          management.tokens.access_token,
+        )
+      )[0].status,
+      201,
+    );
+    const [, removed] = await browser.json(
+      "/api/v1/access/me",
+      undefined,
+      oauthToken,
+    );
+    assert.deepEqual(removed.permissions, ["orders.read"]);
+
     // OAuth confidential client and machine-to-machine flow. Secrets are returned
     // only on creation/rotation; resource and scopes cannot be widened by callers.
     const appPath = "/api/v1/organizations/" + org + "/applications";

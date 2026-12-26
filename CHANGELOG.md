@@ -1,25 +1,32 @@
 # Changelog
 
+## 0.6.0 — Developer Portal, group policies and working brand
+
+- Separate tenant-only Developer Portal with Tailwind and Radix visual components.
+- Hash-only one-time API key issuance, product scope, expiry, rotation, revocation and usage.
+- Group membership/role assignments, explicit deny overrides and live access evaluation.
+- Configurable working display name; repository and protocols unchanged.
+
 ## 0.5.0 — OAuth service and confidential clients
+
 - Confidential Authorization Code + PKCE clients; encrypted secret, one-time reveal and rotation with revocation.
 - Machine client credentials constrained by same-tenant target resource and exact scopes.
 - Owner/authorized resource introspection, machine check API, three server-side SDK sources.
 
-
 ## 0.4.0 — provider delivery and readiness
+
 - TLS-only transactional SMTP delivery worker; atomic claim, no replay of unknown outcomes.
 - Sanitized provider configuration status and queue counters, optional non-sending connectivity CLI.
 - Dedicated PostgreSQL and explicit credentials required for real SMS/email mode.
 
-
 ## 0.3.0 — account lifecycle and MFA
+
 - One-use organization invitation, user-selected password and verified email recovery.
 - Password reset revokes sessions and unfinished login challenges; MFA remains enabled.
 - TOTP enrollment, second-factor checks after all three primary methods, atomic
   consumption and one-time recovery codes, personal account security portal.
 - Turnstile adapter and optional widget, hostname/action and replay checks.
 - Isolated sandbox email inbox and versioned API/OpenAPI updates.
-
 
 ## 0.2.0 — Bring-your-own login UI
 

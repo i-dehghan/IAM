@@ -69,3 +69,10 @@ const { access_token } = await caller.clientCredentials(
 برای سایر محصولات، OpenID Connect discovery از issuer و client credentials
 پیکربندی‌شده استفاده می‌کند. اعتبارسنجی ID Token با کتابخانه استاندارد،
 PKCE، state و nonce همچنان برای ورود تعاملی ضروری است.
+
+## مهاجرت نام داخلی پروژه
+
+از نسخه 0.6 نام نمایشی داخلی Imbria است. SDKها نام جدید
+`ImbriaClient` را در کنار `IamClient` ارائه می‌کنند. هر دو نام فعلاً
+سازگارند؛ نام‌های فنی، issuer، client_id، audience و URLهای API تغییر نکرده‌اند
+تا اتصال مصرف‌کنندگان بدون هماهنگی شکسته نشود.

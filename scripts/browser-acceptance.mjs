@@ -67,6 +67,10 @@ for (const client of ["client-a", "client-b"])
       JSON.stringify([config.origin + "/" + client]),
     ],
   );
+await db.query("INSERT INTO permissions(application_id,code) VALUES($1,$2)", [
+  "client-a",
+  "orders.read",
+]);
 const out = resolve(process.env.IAM_BROWSER_ARTIFACTS ?? "browser-artifacts");
 mkdirSync(out, { recursive: true });
 const renderer = createRenderer(config.origin);
@@ -147,9 +151,7 @@ try {
   await page
     .getByLabel("Client ID", { exact: true })
     .fill("browser-confidential");
-  await page
-    .locator("select[name=authType]")
-    .selectOption("confidential");
+  await page.locator("select[name=authType]").selectOption("confidential");
   await page
     .getByLabel("Redirect URI دقیق", { exact: true })
     .fill(config.origin + "/backend/callback");
@@ -168,6 +170,54 @@ try {
     path: join(out, "oauth-clients.png"),
     fullPage: true,
   });
+  const portalPage = await context.newPage();
+  await portalPage.goto(config.origin + "/developer");
+  await portalPage.getByRole("button", { name: "ورود یکپارچه" }).click();
+  await portalPage.getByRole("button", { name: "تأیید و ادامه" }).click();
+  await portalPage
+    .getByRole("heading", { name: "مدیریت اتصال سرویس‌ها" })
+    .waitFor();
+  await portalPage
+    .getByLabel("محصول مقصد", { exact: true })
+    .selectOption("client-a");
+  await portalPage.getByRole("checkbox", { name: "orders.read" }).check();
+  await portalPage
+    .getByLabel("نام کلید", { exact: true })
+    .fill("اتصال سرویس فروش");
+  await portalPage.getByRole("button", { name: "ساخت API Key" }).click();
+  await portalPage.getByRole("dialog").waitFor();
+  const apiKey = await portalPage.getByLabel("کلید ایجاد شده").textContent();
+  assert.match(apiKey, /^iamk_/);
+  await portalPage.getByRole("button", { name: "بستن و فراموش کردن" }).click();
+  assert.equal(await portalPage.getByRole("dialog").count(), 0);
+  const apiCheck = await portalPage.request.post(
+    config.origin + "/api/v1/service/api-key/check",
+    {
+      headers: { Authorization: "ApiKey " + apiKey },
+      data: { resource: "client-a", permission: "orders.read" },
+    },
+  );
+  assert.equal(apiCheck.status(), 201);
+  assert.equal((await apiCheck.json()).allowed, true);
+  await portalPage.getByRole("button", { name: "به‌روزرسانی مصرف" }).click();
+  await portalPage.waitForFunction(() =>
+    Array.from(document.querySelectorAll("tbody tr")).some(
+      (row) =>
+        row.textContent?.includes("اتصال سرویس فروش") &&
+        row
+          .querySelector("td:nth-child(5)")
+          ?.textContent?.trim()
+          .startsWith("۱"),
+    ),
+  );
+  await portalPage.screenshot({
+    path: join(out, "developer-portal.png"),
+    fullPage: true,
+  });
+  await portalPage.close();
+  console.log(
+    "Browser: separate developer portal, scoped API key issuance and use verified.",
+  );
 
   await page.getByRole("button", { name: "کاربران", exact: true }).click();
   await page.getByRole("heading", { name: "مدیریت عضویت کاربران" }).waitFor();

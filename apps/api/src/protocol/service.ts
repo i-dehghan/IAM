@@ -127,6 +127,13 @@ export class OidcService {
           redirect_uris: [config.origin + "/account/callback"],
           post_logout_redirect_uris: [config.origin + "/account"],
         },
+        {
+          ...consoleClient,
+          client_id: "iam-developer",
+          client_name: "IAM Developer Portal",
+          redirect_uris: [config.origin + "/developer/callback"],
+          post_logout_redirect_uris: [config.origin + "/developer"],
+        },
       ],
       jwks: s.jwks as any,
       cookies: {

@@ -1,0 +1,220 @@
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* Shadcn-style tokens; Radix handles dialog semantics and focus management.
+   No Tailwind preflight: legacy IAM CSS stays intact. */
+.developer-page {
+  --dp-bg: #0d1526;
+  --dp-panel: #182338;
+  --dp-border: #2b3a51;
+  --dp-text: #eef3fb;
+  --dp-muted: #9cacc1;
+  --dp-accent: #45d7cf;
+  min-height: 100vh;
+  background: var(--dp-bg);
+  color: var(--dp-text);
+}
+.developer-page h1,
+.developer-page h2,
+.developer-page h3 {
+  margin: 0;
+  color: var(--dp-text);
+}
+.developer-page p {
+  color: var(--dp-muted);
+  margin: 0;
+}
+.dp-sidebar {
+  background: #121d30;
+  border-left: 1px solid var(--dp-border);
+  min-height: 100vh;
+  padding: 25px 18px;
+}
+.dp-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 32px;
+}
+.dp-brand-mark {
+  background: #0b777f;
+  color: white;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+.dp-nav {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-start;
+  width: 100%;
+  margin-bottom: 7px;
+  background: transparent;
+  color: var(--dp-muted);
+  font-weight: 500;
+}
+.dp-nav.active {
+  background: #1e3d4d;
+  color: #81f1e7;
+}
+.dp-content {
+  padding: 30px 34px;
+  max-width: 1450px;
+  width: 100%;
+  margin: auto;
+}
+.dp-panel,
+.dp-metric {
+  background: var(--dp-panel);
+  border: 1px solid var(--dp-border);
+  border-radius: 16px;
+  padding: 23px;
+}
+.dp-panel h2 {
+  font-size: 20px;
+  margin-bottom: 18px;
+}
+.dp-metric strong {
+  display: block;
+  color: white;
+  font-size: 30px;
+  padding: 9px 0;
+}
+.dp-metric small {
+  color: var(--dp-muted);
+}
+.dp-hero {
+  background: linear-gradient(115deg, #18334b, #0d797e);
+  border: 1px solid #2c6772;
+  border-radius: 19px;
+  padding: 28px;
+}
+.dp-hero p {
+  color: #c6e7ea;
+  margin-top: 8px;
+}
+.developer-page input,
+.developer-page select,
+.dp-dialog input,
+.dp-dialog select {
+  background: #101a2b;
+  color: #eff5fc;
+  border: 1px solid #39475b;
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+.developer-page label,
+.dp-dialog label {
+  color: #dbe4f3;
+}
+.developer-page table {
+  color: #e6edf7;
+}
+.developer-page th {
+  background: #111c2c;
+  color: #a8bbd2;
+}
+.developer-page td,
+.developer-page th {
+  border-bottom: 1px solid #2a384e;
+}
+.dp-pill {
+  display: inline-block;
+  background: #174b48;
+  color: #9cf4de;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+.dp-pill.off {
+  background: #423047;
+  color: #ffbbcc;
+}
+.dp-button {
+  background: #0c8b91;
+  color: white;
+  border: 1px solid #2cb1b2;
+}
+.dp-secondary {
+  background: #25364c;
+  color: #e4edf9;
+  border: 1px solid #42546c;
+}
+.dp-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: #030914b9;
+  z-index: 20;
+}
+.dp-dialog {
+  direction: rtl;
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 21;
+  width: min(94vw, 560px);
+  max-height: 90vh;
+  overflow: auto;
+  background: #182338;
+  color: #f0f5ff;
+  border: 1px solid #40526c;
+  border-radius: 18px;
+  padding: 26px;
+  box-shadow: 0 12px 70px #0009;
+}
+.dp-dialog h2 {
+  font-size: 22px;
+  color: white;
+}
+.dp-dialog p {
+  color: #aec0d2;
+}
+.dp-dialog code {
+  display: block;
+  direction: ltr;
+  overflow-wrap: anywhere;
+  background: #0d1626;
+  border: 1px solid #31445c;
+  padding: 14px;
+  border-radius: 11px;
+  color: #a5f2e5;
+  user-select: all;
+}
+.dp-empty {
+  padding: 35px;
+  text-align: center;
+  color: #a1acc0;
+}
+@media (max-width: 850px) {
+  .dp-sidebar {
+    min-height: 0;
+    border-left: 0;
+    padding: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .dp-brand {
+    width: 100%;
+    padding-bottom: 10px;
+  }
+  .dp-nav {
+    width: auto;
+  }
+  .dp-content {
+    padding: 17px;
+  }
+  .dp-panel {
+    padding: 15px;
+  }
+  .dp-hero {
+    padding: 20px;
+  }
+}
+
+.dp-content header label {
+  flex-direction: row;
+}

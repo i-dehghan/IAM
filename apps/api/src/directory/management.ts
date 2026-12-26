@@ -209,7 +209,7 @@ export class DirectoryService {
     );
     if (!a) throw new ForbiddenException();
     const rows = await this.db.query(
-      "SELECT DISTINCT rp.code FROM assignments x JOIN roles r ON r.id=x.role_id JOIN role_permissions rp ON rp.role_id=r.id AND rp.application_id=r.application_id JOIN applications a ON a.id=r.application_id JOIN memberships m ON m.organization_id=a.organization_id AND m.identity_id=x.identity_id WHERE x.identity_id=$1 AND a.id=$2 AND m.enabled ORDER BY rp.code",
+      "WITH target AS (SELECT a.id,a.organization_id FROM applications a JOIN memberships m ON m.organization_id=a.organization_id AND m.identity_id=$1 JOIN organizations o ON o.id=a.organization_id WHERE a.id=$2 AND a.enabled AND o.enabled AND m.enabled), grants AS (SELECT rp.code FROM assignments x JOIN roles r ON r.id=x.role_id JOIN role_permissions rp ON rp.role_id=r.id AND rp.application_id=r.application_id JOIN target t ON t.id=r.application_id WHERE x.identity_id=$1 UNION SELECT rp.code FROM access_group_members gm JOIN access_groups g ON g.id=gm.group_id JOIN access_group_roles gr ON gr.group_id=g.id JOIN roles r ON r.id=gr.role_id JOIN role_permissions rp ON rp.role_id=r.id AND rp.application_id=r.application_id JOIN target t ON t.id=r.application_id AND t.organization_id=g.organization_id WHERE gm.identity_id=$1 UNION SELECT ao.code FROM access_overrides ao JOIN target t ON t.id=ao.application_id WHERE ao.identity_id=$1 AND ao.allowed) SELECT DISTINCT grants.code FROM grants WHERE NOT EXISTS(SELECT 1 FROM access_overrides d WHERE d.identity_id=$1 AND d.application_id=$2 AND d.code=grants.code AND NOT d.allowed) ORDER BY grants.code",
       [p.id, p.client],
     );
     return {
@@ -332,7 +332,7 @@ export class ManagementController {
     const org = this.oid(v);
     await this.directory.admin(r.principal, org);
     const x = parse(appBody, b);
-    if (["iam-console", "iam-account"].includes(x.id))
+    if (["iam-console", "iam-account", "iam-developer"].includes(x.id))
       throw new ForbiddenException();
     const credential =
       x.authType === "confidential" ? createClientSecret(x.id) : undefined;
@@ -380,7 +380,10 @@ export class ManagementController {
         .strict(),
       b,
     );
-    if (["iam-console", "iam-account"].includes(x.id) || x.id === x.targetId)
+    if (
+      ["iam-console", "iam-account", "iam-developer"].includes(x.id) ||
+      x.id === x.targetId
+    )
       throw new ForbiddenException();
     const credential = createClientSecret(x.id);
     await this.db.tx(async (q) => {
