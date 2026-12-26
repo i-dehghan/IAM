@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 — enterprise operations
+
+- Atomic audit outbox, additive history backfill, independent idempotent audit projection worker.
+- Optional issuer-namespaced Redis public catalog cache with bounded DB fallback; no security decisions cached.
+- Privacy-safe token-protected metrics, health/readiness, serialized PostgreSQL migration, monitoring examples.
+- Non-root OCI container and local Compose topology; native PostgreSQL/Redis and isolated backup/restore/container CI gates.
+
 ## 0.7.0 — SaaS enrollment and Imbria internal identifiers
 
 - Email-verified organization self-service signup, owner membership and configurable plans.

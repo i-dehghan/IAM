@@ -45,7 +45,7 @@ export async function audit(
   subject: string | null,
 ) {
   await q.query(
-    "INSERT INTO audit_events(id,action,actor_id,organization_id,subject) VALUES($1,$2,$3,$4,$5)",
+    "WITH event AS (INSERT INTO audit_events(id,action,actor_id,organization_id,subject) VALUES($1,$2,$3,$4,$5) RETURNING id,created_at) INSERT INTO audit_outbox(event_id,created_at) SELECT id,created_at FROM event",
     [randomUUID(), action, actor, org, subject],
   );
 }

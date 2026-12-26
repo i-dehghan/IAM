@@ -1,0 +1,16 @@
+# Example thresholds: tune after measuring workload and capacity.
+groups:
+  - name: imbria
+    rules:
+      - alert: ImbriaScrapeUnavailable
+        expr: up{job="imbria"} == 0
+        for: 2m
+        labels: {severity: warning}
+      - alert: ImbriaHighServerErrors
+        expr: sum(rate(imbria_http_requests_total{job="imbria",status="5xx"}[5m])) / clamp_min(sum(rate(imbria_http_requests_total{job="imbria"}[5m])), 0.01) > 0.05
+        for: 5m
+        labels: {severity: warning}
+      - alert: ImbriaAuditBacklog
+        expr: max(imbria_queue_pending{job="imbria",queue="audit"}) > 1000
+        for: 10m
+        labels: {severity: warning}

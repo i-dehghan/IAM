@@ -1,0 +1,65 @@
+# Isolated local/sandbox topology only, not a production deployment.
+x-app: &app
+  image: imbria-local:dev
+  build: .
+  environment: &env
+    NODE_ENV: development
+    PUBLIC_ORIGIN: http://localhost:8080
+    IMBRIA_BIND_HOST: 0.0.0.0
+    DATABASE_URL: postgresql://imbria:${IMBRIA_POSTGRES_PASSWORD:?Set a local random hexadecimal password}@postgres:5432/imbria_local
+    IMBRIA_REDIS_URL: redis://redis:6379
+    IMBRIA_METRICS_TOKEN: ${IMBRIA_METRICS_TOKEN:-}
+    IAM_SECRETS_FILE: /app/.data/secrets.json
+    OTP_MODE: sandbox
+    EMAIL_MODE: sandbox
+  volumes:
+    - local_keys:/app/.data
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: imbria
+      POSTGRES_PASSWORD: ${IMBRIA_POSTGRES_PASSWORD:?Set a local random hexadecimal password}
+      POSTGRES_DB: imbria_local
+    volumes:
+      - local_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U imbria -d imbria_local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server","--save","","--appendonly","no"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  setup:
+    <<: *app
+    command: ["node","apps/api/dist/setup.js"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck: {disable: true}
+  api:
+    <<: *app
+    depends_on:
+      setup: {condition: service_completed_successfully}
+      redis: {condition: service_started}
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+  audit-worker:
+    <<: *app
+    command: ["node","apps/api/dist/operations/worker.js"]
+    depends_on:
+      setup: {condition: service_completed_successfully}
+    healthcheck: {disable: true}
+    restart: unless-stopped
+volumes:
+  local_db:
+  local_keys:

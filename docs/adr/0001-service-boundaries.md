@@ -70,3 +70,7 @@ never get platform privileges merely by membership.
 - [oidc-provider](https://github.com/panva/node-oidc-provider)
 - [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)
 - [Keycloak high availability](https://www.keycloak.org/high-availability/introduction)
+
+## Stage 6 implementation checkpoint
+
+An independent audit projection worker now consumes a PostgreSQL transactional outbox with idempotent projection. The authoritative audit history is still read directly for immediate reporting; no distributed authorization state. Optional Redis caches only the public plan catalog per issuer for at most 30 seconds; all security decisions remain in PostgreSQL. Separate physical data ownership and production HA are future work requiring measured workload and operator-provided infrastructure.

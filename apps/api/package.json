@@ -10,7 +10,8 @@
     "test": "node --test test/*.test.mjs",
     "worker": "node --env-file-if-exists=../../.env dist/notification/worker.js",
     "worker:email": "node --env-file-if-exists=../../.env dist/notification/email-worker.js",
-    "provider:check": "node --env-file-if-exists=../../.env dist/notification/provider-check.js"
+    "provider:check": "node --env-file-if-exists=../../.env dist/notification/provider-check.js",
+    "worker:audit": "node --env-file-if-exists=../../.env dist/operations/worker.js"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
@@ -23,6 +24,7 @@
     "openid-client": "^6.9.1",
     "otpauth": "^9.6.0",
     "pg": "^8.16.0",
+    "redis": "^5.12.5",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "tldts": "^7.6.10",

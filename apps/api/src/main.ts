@@ -9,6 +9,7 @@ import {
   Catch,
   ExceptionFilter,
   ArgumentsHost,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import express from "express";
@@ -25,6 +26,7 @@ import { SaasModule } from "./saas/module.js";
 import { DeveloperModule } from "./developer/module.js";
 import { LifecycleModule } from "./lifecycle/module.js";
 import { FederationModule } from "./federation/module.js";
+import { OperationsMetrics, MetricsController } from "./operations/metrics.js";
 import { config, root } from "./platform/config.js";
 const consoleDir = resolve(root, "apps/console/dist");
 @Controller()
@@ -34,7 +36,11 @@ class ShellController {
     return { status: "ok" };
   }
   @Get("health/ready") async ready() {
-    await this.db.query("SELECT 1");
+    try {
+      await this.db.query("SELECT 1");
+    } catch {
+      throw new ServiceUnavailableException("Database unavailable");
+    }
     return { status: "ready" };
   }
   @Get([
@@ -71,7 +77,8 @@ class ShellController {
     DeveloperModule,
     SaasModule,
   ],
-  controllers: [ShellController],
+  providers: [OperationsMetrics],
+  controllers: [ShellController, MetricsController],
 })
 export class AppModule {}
 @Catch()
@@ -100,6 +107,7 @@ export async function createApp() {
   await db.migrate();
   const server = app.getHttpAdapter().getInstance() as express.Express;
   server.disable("x-powered-by");
+  server.use(app.get(OperationsMetrics).middleware());
   if (config.production) server.set("trust proxy", 1);
   // OIDC handles its own URL-encoded bodies, redirects and protocol responses.
   server.use("/oidc", app.get(OidcService).provider.callback());
@@ -150,6 +158,11 @@ if (
   import.meta.url === new URL("file://" + process.argv[1]).href
 ) {
   const app = await createApp();
-  await app.listen(config.port, config.production ? "0.0.0.0" : "127.0.0.1");
+  const bind =
+    process.env.IMBRIA_BIND_HOST ??
+    (config.production ? "0.0.0.0" : "127.0.0.1");
+  if (!["0.0.0.0", "127.0.0.1", "::1", "::"].includes(bind))
+    throw new Error("Invalid bind host");
+  await app.listen(config.port, bind);
   console.log("IAM ready: " + config.origin);
 }

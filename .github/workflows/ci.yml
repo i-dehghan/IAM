@@ -31,7 +31,16 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U iam_ci"
           --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
     env:
+      IMBRIA_REDIS_URL: redis://127.0.0.1:6379
+      IMBRIA_BACKUP_DOCKER: "1"
       DATABASE_URL: postgresql://iam_ci:isolated_ci_only@127.0.0.1:5432/iam_ci
       IAM_TEST_EXTERNAL_POSTGRES: "1"
     steps:
@@ -43,6 +52,22 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - run: node scripts/backup-restore-ci.mjs
+  container:
+    runs-on: ubuntu-latest
+    env:
+      IMBRIA_POSTGRES_PASSWORD: "isolated_ci_only_123456"
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker compose build api
+      - run: docker compose up -d --wait --wait-timeout 120 api audit-worker
+      - run: curl --fail --silent http://127.0.0.1:8080/health/ready
+      - run: |
+          test "$(docker compose exec -T api id -u)" != 0
+          test "$(docker inspect --format '{{.State.Running}}' "$(docker compose ps -q audit-worker)")" = true
+      - if: always()
+        run: docker compose down --volumes
   browser:
     runs-on: ubuntu-latest
     steps:

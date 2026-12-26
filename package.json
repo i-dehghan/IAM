@@ -1,6 +1,6 @@
 {
   "name": "imbria-platform",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -19,7 +19,8 @@
     "test:browser": "node scripts/browser-acceptance.mjs",
     "example:login": "node examples/custom-login/server.mjs",
     "worker:email": "npm run worker:email -w @imbria/api",
-    "provider:check": "npm run provider:check -w @imbria/api --"
+    "provider:check": "npm run provider:check -w @imbria/api --",
+    "worker:audit": "npm run worker:audit -w @imbria/api"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1",

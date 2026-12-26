@@ -64,6 +64,14 @@ CREATE TABLE IF NOT EXISTS account_notices (id uuid PRIMARY KEY,action_id uuid N
 CREATE INDEX IF NOT EXISTS account_notices_dispatch_idx ON account_notices(state,created_at);
 CREATE TABLE IF NOT EXISTS audit_events (id uuid PRIMARY KEY, organization_id uuid REFERENCES organizations(id), actor_id uuid, action text NOT NULL, subject text, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS audit_org_time_idx ON audit_events(organization_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS audit_outbox (event_id uuid PRIMARY KEY REFERENCES audit_events(id), created_at timestamptz NOT NULL DEFAULT now(), processed_at timestamptz);
+CREATE INDEX IF NOT EXISTS audit_outbox_pending_idx ON audit_outbox(created_at,event_id) WHERE processed_at IS NULL;
+CREATE TABLE IF NOT EXISTS audit_projection (event_id uuid PRIMARY KEY REFERENCES audit_events(id),organization_id uuid,actor_id uuid,action text NOT NULL,subject text,occurred_at timestamptz NOT NULL);
+CREATE INDEX IF NOT EXISTS audit_projection_org_time_idx ON audit_projection(organization_id,occurred_at DESC);
+CREATE TABLE IF NOT EXISTS imbria_schema_migrations (id text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+INSERT INTO audit_outbox(event_id,created_at) SELECT id,created_at FROM audit_events WHERE NOT EXISTS(SELECT 1 FROM imbria_schema_migrations WHERE id='audit-outbox-v1') ON CONFLICT(event_id) DO NOTHING;
+INSERT INTO imbria_schema_migrations(id) VALUES('audit-outbox-v1') ON CONFLICT DO NOTHING;
+
 `;
 @Injectable()
 export class Database implements Sql, OnModuleDestroy {
@@ -71,7 +79,12 @@ export class Database implements Sql, OnModuleDestroy {
   private local?: PGlite;
   constructor() {
     if (config.databaseUrl)
-      this.pool = new Pool({ connectionString: config.databaseUrl, max: 10 });
+      this.pool = new Pool({
+        connectionString: config.databaseUrl,
+        max: 10,
+        connectionTimeoutMillis: 3000,
+        statement_timeout: 10000,
+      });
     else {
       mkdirSync(config.dataDir, { recursive: true });
       this.local = new PGlite(
@@ -83,7 +96,18 @@ export class Database implements Sql, OnModuleDestroy {
   }
   async migrate() {
     if (this.pool) {
-      await this.pool.query(migration);
+      const c = await this.pool.connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SELECT pg_advisory_xact_lock(190728311)");
+        await c.query(migration);
+        await c.query("COMMIT");
+      } catch (e) {
+        await c.query("ROLLBACK");
+        throw e;
+      } finally {
+        c.release();
+      }
     } else await this.local!.exec(migration);
   }
   async query<T extends Record<string, any>>(

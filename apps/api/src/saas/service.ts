@@ -9,6 +9,8 @@ import {
 import { randomBytes, randomUUID, createHmac } from "node:crypto";
 import { resolveTxt } from "node:dns/promises";
 import { getDomain } from "tldts";
+import { z } from "zod";
+import { PublicCatalogCache } from "../operations/cache.js";
 import { Database, type Sql } from "../platform/db.js";
 import { config, readSecrets } from "../platform/config.js";
 import { DirectoryService, type Principal } from "../directory/management.js";
@@ -30,11 +32,26 @@ export class SaasService {
     private db: Database,
     private identities: IdentityService,
     private directory: DirectoryService,
+    private catalog: PublicCatalogCache,
   ) {}
   async plans() {
-    return this.db.query(
+    const schema = z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        max_members: z.number().int().positive(),
+        max_apps: z.number().int().positive(),
+        max_keys: z.number().int().positive(),
+        max_checks: z.number().int().positive(),
+      }),
+    );
+    const cached = schema.safeParse(await this.catalog.get());
+    if (cached.success) return cached.data;
+    const rows = await this.db.query(
       "SELECT id,name,max_members,max_apps,max_keys,max_checks FROM saas_plans WHERE enabled ORDER BY max_members",
     );
+    await this.catalog.put(rows);
+    return rows;
   }
   async request(
     input: { slug: string; name: string; email: string },
@@ -196,6 +213,7 @@ export class SaasService {
       [plan.id, plan.name, plan.members, plan.apps, plan.keys, plan.checks],
     );
     await audit(this.db, "plan.updated", p.id, null, plan.id);
+    await this.catalog.invalidate();
     return { ok: true };
   }
   async branding(p: Principal, org: string, label: string, color: string) {

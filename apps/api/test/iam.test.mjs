@@ -22,6 +22,16 @@ process.env.IAM_TEST_DB = "memory";
 process.env.OTP_MODE = "sandbox";
 process.env.EMAIL_MODE = "sandbox";
 process.env.CAPTCHA_MODE = "disabled";
+process.env.IMBRIA_METRICS_TOKEN = randomBytes(32).toString("hex");
+const realCache = !!process.env.IMBRIA_REDIS_URL;
+if (
+  realCache &&
+  !["127.0.0.1", "localhost"].includes(
+    new URL(process.env.IMBRIA_REDIS_URL).hostname,
+  )
+)
+  throw new Error("Tests need isolated loopback Redis");
+if (!realCache) process.env.IMBRIA_REDIS_URL = "redis://127.0.0.1:1";
 process.env.PUBLIC_ORIGIN = "http://127.0.0.1:18080";
 process.env.IAM_TRUSTED_LOGIN_UI_ORIGINS = "http://127.0.0.1:18082";
 const { provisionSecrets, config } = await import("../dist/platform/config.js");
@@ -1255,6 +1265,26 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       )[0].status,
       403,
     );
+    const catalogBefore = await (
+      await fetch(config.origin + "/api/v1/saas/plans")
+    ).json();
+    assert.ok(catalogBefore.some((p) => p.id === "starter"));
+    if (realCache) {
+      const { createClient } = await import("redis");
+      const { publicCatalogCacheKey } =
+        await import("../dist/operations/cache.js");
+      const cache = createClient({ url: process.env.IMBRIA_REDIS_URL });
+      await cache.connect();
+      try {
+        const cached = await cache.get(publicCatalogCacheKey);
+        assert.ok(JSON.parse(cached).some((p) => p.id === "starter"));
+        const ttl = await cache.ttl(publicCatalogCacheKey);
+        assert.ok(ttl > 0 && ttl <= 30);
+      } finally {
+        await cache.quit();
+      }
+    }
+
     const [planCreated] = await adminBrowser.json(
       "/api/v1/saas/plans",
       {
@@ -1268,6 +1298,11 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       administrator.tokens.access_token,
     );
     assert.equal(planCreated.status, 201);
+    const catalogAfter = await (
+      await fetch(config.origin + "/api/v1/saas/plans")
+    ).json();
+    assert.ok(catalogAfter.some((p) => p.id === "ci-limited"));
+
     const patch = async (path, body, token) =>
       fetch(config.origin + path, {
         method: "PATCH",
@@ -1334,14 +1369,13 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     const [createdKey, founderKey] = await createFounderKey();
     assert.equal(createdKey.status, 201);
     assert.equal((await createFounderKey())[0].status, 429);
-    assert.equal(
-      (await apiKeyCheck(founderKey.key, "founder-app", "orders.read")).status,
-      201,
+    const quotaResults = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        apiKeyCheck(founderKey.key, "founder-app", "orders.read"),
+      ),
     );
-    assert.equal(
-      (await apiKeyCheck(founderKey.key, "founder-app", "orders.read")).status,
-      429,
-    );
+    assert.equal(quotaResults.filter((r) => r.status === 201).length, 1);
+    assert.equal(quotaResults.filter((r) => r.status === 429).length, 7);
     const [domainResponse, domain] = await founderBrowser.json(
       saasRoot + "/domains",
       { hostname: "login.example.com" },
@@ -1389,6 +1423,73 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     assert.equal(
       await identity.allowed(founderIdentity.id, "iam-developer"),
       false,
+    );
+
+    // Durable audit projection: three concurrent workers share pending rows.
+    const { AuditWorker } = await import("../dist/operations/audit-worker.js");
+    const auditWorkers = Array.from({ length: 3 }, () => new AuditWorker(db));
+    const [pending] = await db.query(
+      "SELECT count(*)::int AS n FROM audit_outbox WHERE processed_at IS NULL",
+    );
+    assert.ok(pending.n > 10);
+    await Promise.all(
+      auditWorkers.map(async (w) => {
+        while (await w.processBatch(10)) {}
+      }),
+    );
+    const [projected] = await db.query(
+      "SELECT (SELECT count(*)::int FROM audit_events) AS source,(SELECT count(*)::int FROM audit_projection) AS destination,(SELECT count(*)::int FROM audit_outbox WHERE processed_at IS NULL) AS pending",
+    );
+    assert.equal(projected.source, projected.destination);
+    assert.equal(projected.pending, 0);
+    assert.equal(await new AuditWorker(db).processBatch(), 0);
+    // Verify atomic rollback of audit and outbox together.
+    const { audit } = await import("../dist/identity/service.js");
+    await assert.rejects(
+      db.tx(async (q) => {
+        await audit(q, "test.rollback", null, null, null);
+        throw new Error("rollback");
+      }),
+    );
+    assert.equal(
+      (
+        await db.query(
+          "SELECT id FROM audit_events WHERE action='test.rollback'",
+        )
+      ).length,
+      0,
+    );
+    // Small local concurrent smoke, not a production benchmark.
+    const load = await Promise.all(
+      Array.from({ length: 50 }, () => fetch(config.origin + "/health/live")),
+    );
+    assert.ok(load.every((r) => r.status === 200));
+    assert.equal((await fetch(config.origin + "/health/ready")).status, 200);
+    assert.equal((await fetch(config.origin + "/metrics")).status, 404);
+    assert.equal(
+      (
+        await fetch(config.origin + "/metrics", {
+          headers: { authorization: "Bearer wrong" },
+        })
+      ).status,
+      404,
+    );
+    const metrics = await (
+      await fetch(config.origin + "/metrics", {
+        headers: {
+          authorization: "Bearer " + process.env.IMBRIA_METRICS_TOKEN,
+        },
+      })
+    ).text();
+    assert.match(
+      metrics,
+      /imbria_http_requests_total\{group="health",status="2xx"\} [0-9]+/,
+    );
+    assert.match(metrics, /imbria_queue_pending\{queue="audit"\} 0/);
+    assert.ok(
+      !metrics.includes(founderEmail) &&
+        !metrics.includes(founderKey.key) &&
+        !metrics.includes(org),
     );
 
     const [revoked] = await browser.json(

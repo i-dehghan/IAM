@@ -140,3 +140,31 @@ independent repository; no production deployment or real SMS sent.
   optional cache, audit outbox and reliable workers, backup/restore test,
   deployment manifests and security/load validation. Production HA, secrets,
   and live providers remain infrastructure/owner-dependent.
+
+## 0.8.0 — enterprise operations
+
+- Prior 0.7.0 release 78b3ff6 confirmed green: all five jobs,
+  run 51952640635 (native PostgreSQL, Chromium, local, SDK .NET/PHP).
+- Audit events atomically enqueue durable outbox rows; one-time non-destructive
+  historical backfill; independently runnable, idempotent audit projection
+  worker. Existing audit reads remain authoritative and immediate.
+- Public plan catalog alone uses optional issuer-scoped Redis with a 30-second
+  TTL, bounded timeouts and DB fallback. No identity, security, authorization,
+  session, OTP, quota or revocation state is cached.
+- Privacy-safe bounded-cardinality metrics behind separate bearer token;
+  readiness returns 503 when DB unavailable. Migration serialized by
+  PostgreSQL advisory lock; no destructive DDL.
+- Non-root OCI Dockerfile, local-only Compose topology, private backing
+  services, one-time local bootstrap, isolated CI PostgreSQL dump/restore
+  drill comparing table counts and digests, example Prometheus alerts.
+- Actual final local production Build, HTTP suite and full Chromium suite
+  passed (concurrent audit projection and rollback, 8 simultaneous quota
+  checks: exactly one allowed, 50 concurrent healthy requests, protected
+  metrics, Redis unavailable fallback; all previous SSO/OTP/MFA/SaaS flows).
+  Production dependency audit: zero findings. Backup guard rejected non-CI
+  invocation; Docker/CI/Prometheus YAML parsed. Hosted native Redis/PostgreSQL,
+  actual Docker topology and pg_dump/restore require hosted CI verification
+  because these binaries are unavailable in the local test computer.
+- No production rollout or live provider calls. No claim of separate audit DB,
+  measured production load, HA deployment, real domain routing, or verified
+  production credentials. Runbook: docs/ops/ENTERPRISE_FA.md.
