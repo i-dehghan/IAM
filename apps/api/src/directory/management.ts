@@ -2,6 +2,7 @@ import {
   Injectable,
   UnauthorizedException,
   ForbiddenException,
+  BadRequestException,
   NotFoundException,
   Controller,
   Get,
@@ -24,6 +25,11 @@ import {
   normalizeMobile,
   audit,
 } from "../identity/service.js";
+import {
+  createClientSecret,
+  revokeClientTokens,
+  audience,
+} from "../protocol/client-policy.js";
 import { OidcService } from "../protocol/service.js";
 import { decryptCode as readSandboxCode } from "../notification/service.js";
 import { LoginUiPolicy } from "../protocol/login-ui.js";
@@ -234,6 +240,7 @@ const appBody = z
     name,
     redirectUris: z.array(redirect).min(1).max(10),
     logoutUris: z.array(redirect).max(10).default([]),
+    authType: z.enum(["public", "confidential"]).default("public"),
   })
   .strict();
 const roleBody = z
@@ -312,7 +319,7 @@ export class ManagementController {
     const org = this.oid(v);
     await this.directory.admin(r.principal, org);
     return this.db.query(
-      "SELECT * FROM applications WHERE organization_id=$1 ORDER BY name",
+      "SELECT id,organization_id,name,redirect_uris,logout_uris,enabled,created_at,login_ui_origin,auth_type,machine_target_id,machine_scopes,secret_rotated_at FROM applications WHERE organization_id=$1 ORDER BY name",
       [org],
     );
   }
@@ -327,20 +334,108 @@ export class ManagementController {
     const x = parse(appBody, b);
     if (["iam-console", "iam-account"].includes(x.id))
       throw new ForbiddenException();
+    const credential =
+      x.authType === "confidential" ? createClientSecret(x.id) : undefined;
     await this.db.tx(async (q) => {
       await q.query(
-        "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris) VALUES($1,$2,$3,$4,$5)",
+        "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext,secret_rotated_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7::text IS NULL THEN NULL ELSE now() END)",
         [
           x.id,
           org,
           x.name,
           JSON.stringify(x.redirectUris),
           JSON.stringify(x.logoutUris),
+          x.authType,
+          credential?.ciphertext ?? null,
         ],
       );
       await audit(q, "application.created", r.principal.id, org, x.id);
     });
-    return { id: x.id };
+    return {
+      id: x.id,
+      authType: x.authType,
+      ...(credential ? { clientSecret: credential.secret } : {}),
+    };
+  }
+
+  @Post("organizations/:org/machine-clients")
+  async createMachine(
+    @Req() r: ApiRequest,
+    @Param("org") value: string,
+    @Body() b: unknown,
+  ) {
+    const org = this.oid(value);
+    await this.directory.admin(r.principal, org);
+    const x = parse(
+      z
+        .object({
+          id: slug,
+          name,
+          targetId: slug,
+          scopes: z
+            .array(z.string().regex(/^[a-z][a-z0-9._:-]{1,79}$/))
+            .min(1)
+            .max(100),
+        })
+        .strict(),
+      b,
+    );
+    if (["iam-console", "iam-account"].includes(x.id) || x.id === x.targetId)
+      throw new ForbiddenException();
+    const credential = createClientSecret(x.id);
+    await this.db.tx(async (q) => {
+      const target = await this.directory.app(org, x.targetId, q);
+      if (!target.enabled || target.auth_type !== "confidential")
+        throw new BadRequestException(
+          "Machine target must be an enabled confidential application",
+        );
+      const scopes = [...new Set(x.scopes)];
+      const valid = await q.query(
+        "SELECT code FROM permissions WHERE application_id=$1 AND code=ANY($2::text[])",
+        [x.targetId, scopes],
+      );
+      if (valid.length !== scopes.length)
+        throw new BadRequestException("Unknown target permission");
+      await q.query(
+        "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext,machine_target_id,machine_scopes,secret_rotated_at) VALUES($1,$2,$3,'[]','[]','machine',$4,$5,$6,now())",
+        [
+          x.id,
+          org,
+          x.name,
+          credential.ciphertext,
+          x.targetId,
+          JSON.stringify(scopes),
+        ],
+      );
+      await audit(q, "machine.created", r.principal.id, org, x.id);
+    });
+    return {
+      id: x.id,
+      clientSecret: credential.secret,
+      audience: audience(x.targetId),
+    };
+  }
+  @Post("organizations/:org/applications/:app/rotate-secret")
+  async rotateSecret(
+    @Req() r: ApiRequest,
+    @Param("org") value: string,
+    @Param("app") app: string,
+  ) {
+    const org = this.oid(value);
+    await this.directory.admin(r.principal, org);
+    const credential = createClientSecret(app);
+    await this.db.tx(async (q) => {
+      const target = await this.directory.app(org, app, q);
+      if (target.auth_type === "public" || !target.enabled)
+        throw new BadRequestException("No confidential secret to rotate");
+      await q.query(
+        "UPDATE applications SET client_secret_ciphertext=$3,secret_rotated_at=now() WHERE organization_id=$1 AND id=$2",
+        [org, app, credential.ciphertext],
+      );
+      await revokeClientTokens(q, app);
+      await audit(q, "application.secret_rotated", r.principal.id, org, app);
+    });
+    return { id: app, clientSecret: credential.secret };
   }
 
   @Patch("organizations/:org/applications/:app/login-ui")

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 — OAuth service and confidential clients
+- Confidential Authorization Code + PKCE clients; encrypted secret, one-time reveal and rotation with revocation.
+- Machine client credentials constrained by same-tenant target resource and exact scopes.
+- Owner/authorized resource introspection, machine check API, three server-side SDK sources.
+
+
 ## 0.4.0 — provider delivery and readiness
 - TLS-only transactional SMTP delivery worker; atomic claim, no replay of unknown outcomes.
 - Sanitized provider configuration status and queue counters, optional non-sending connectivity CLI.

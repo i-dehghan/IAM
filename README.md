@@ -4,7 +4,7 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.4.0 – account lifecycle and provider delivery foundation. Not approved for production.**
+**0.5.0 – OAuth service and confidential client foundation. Not approved for production.**
 
 ## Run locally (Windows / Linux / macOS)
 
@@ -112,3 +112,11 @@ SMTP worker using mandatory TLS and an encrypted transactional outbox.
 Use the [provider configuration guide](docs/api/PROVIDERS_FA.md) for private
 SMTP, Google, Kavenegar, Turnstile settings and the optional non-sending
 provider-check CLI.
+
+## Confidential and service clients
+
+Register backend clients with Authorization Code + PKCE and a one-time-issued
+confidential credential, or a machine client with explicit resource audience
+and approved scopes. Introspection only discloses active tokens to their
+authorized client or confidential target resource. SDK source for Node, .NET
+and Laravel is in `packages/`. See [OAuth client guide](docs/api/OAUTH_CLIENTS_FA.md).

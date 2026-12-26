@@ -7,6 +7,11 @@ import Provider, {
 import { Database } from "../platform/db.js";
 import { IdentityService } from "../identity/service.js";
 import { config, readSecrets } from "../platform/config.js";
+import {
+  activeClient,
+  machinePolicy,
+  decryptClientSecret,
+} from "./client-policy.js";
 import { LoginUiPolicy } from "./login-ui.js";
 const consoleClient: import("oidc-provider").ClientMetadata = {
   client_id: "iam-console",
@@ -40,21 +45,33 @@ export class OidcService {
       },
       find: async (id: string) => {
         if (model === "Client") {
-          const [a] = await db.query(
-            "SELECT a.* FROM applications a JOIN organizations o ON o.id=a.organization_id WHERE a.id=$1 AND a.enabled AND o.enabled",
-            [id],
-          );
-          return a
-            ? {
-                client_id: a.id,
-                client_name: a.name,
-                redirect_uris: a.redirect_uris,
-                post_logout_redirect_uris: a.logout_uris,
-                response_types: ["code"],
-                grant_types: ["authorization_code", "refresh_token"],
-                token_endpoint_auth_method: "none",
-              }
-            : undefined;
+          const a = await activeClient(db, id);
+          if (!a) return undefined;
+          const machine = a.auth_type === "machine";
+          if (machine && !(await machinePolicy(db, id))) return undefined;
+          const confidential = a.auth_type !== "public";
+          if (confidential && !a.client_secret_ciphertext) return undefined;
+          return {
+            client_id: a.id,
+            client_name: a.name,
+            redirect_uris: machine ? [] : a.redirect_uris,
+            post_logout_redirect_uris: machine ? [] : a.logout_uris,
+            response_types: machine ? [] : ["code"],
+            grant_types: machine
+              ? ["client_credentials"]
+              : ["authorization_code", "refresh_token"],
+            token_endpoint_auth_method: confidential
+              ? "client_secret_basic"
+              : "none",
+            ...(confidential
+              ? {
+                  client_secret: decryptClientSecret(
+                    id,
+                    a.client_secret_ciphertext,
+                  ),
+                }
+              : {}),
+          };
         }
         return (
           await db.query(
@@ -119,7 +136,76 @@ export class OidcService {
       },
       features: {
         devInteractions: { enabled: false },
-        revocation: { enabled: true },
+        revocation: {
+          enabled: true,
+          allowedPolicy: async (_ctx, client, token) =>
+            client.clientId === token.clientId,
+        },
+        clientCredentials: { enabled: true },
+        introspection: {
+          enabled: true,
+          allowedPolicy: async (_ctx, client, token) => {
+            if (
+              client.clientAuthMethod === "none" ||
+              token.kind === "RefreshToken"
+            )
+              return false;
+            if (token.kind === "ClientCredentials") {
+              const p = await machinePolicy(db, token.clientId ?? "");
+              if (
+                !p ||
+                token.aud !== p.audience ||
+                !token.scope ||
+                token.scope.split(" ").some((s) => !p.scopes.includes(s))
+              )
+                return false;
+              return (
+                client.clientId === token.clientId ||
+                client.clientId === p.target.id
+              );
+            }
+            return (
+              token.kind === "AccessToken" &&
+              client.clientId === token.clientId &&
+              !!token.accountId &&
+              (await identities.allowed(token.accountId, client.clientId))
+            );
+          },
+        },
+        resourceIndicators: {
+          enabled: true,
+          defaultResource: async (ctx, client) => {
+            if (ctx.oidc.params?.grant_type === "client_credentials")
+              throw new errors.InvalidTarget("Explicit resource required");
+            return undefined;
+          },
+          getResourceServerInfo: async (ctx, resource, client) => {
+            const p = await machinePolicy(db, client.clientId);
+            if (
+              !p ||
+              ctx.oidc.params?.grant_type !== "client_credentials" ||
+              resource !== p.audience
+            )
+              throw new errors.InvalidTarget("Resource not authorized");
+            const raw = ctx.oidc.params?.scope;
+            const requested =
+              typeof raw === "string" ? raw.split(" ").filter(Boolean) : [];
+            if (
+              !requested.length ||
+              requested.some((s) => !p.scopes.includes(s))
+            )
+              throw new errors.InvalidScope(
+                "Machine scope not authorized",
+                requested.join(" "),
+              );
+            return {
+              scope: p.scopes.join(" "),
+              audience: p.audience,
+              accessTokenFormat: "opaque",
+              accessTokenTTL: 180,
+            };
+          },
+        },
         rpInitiatedLogout: { enabled: true },
       },
       pkce: { required: () => true },
@@ -136,6 +222,7 @@ export class OidcService {
       },
       ttl: {
         AccessToken: 300,
+        ClientCredentials: 180,
         AuthorizationCode: 60,
         IdToken: 300,
         RefreshToken: 3600,
@@ -184,6 +271,23 @@ export class OidcService {
       client: value.clientId,
       grantId: value.grantId,
       sessionUid: value.sessionUid,
+    };
+  }
+
+  async machinePrincipal(raw: string) {
+    const token = await this.provider.ClientCredentials.find(raw);
+    if (!token?.isValid || !token.clientId) return;
+    const p = await machinePolicy(this.db, token.clientId);
+    if (!p || token.aud !== p.audience || !token.scope) return;
+    const requested = [...token.scopes];
+    if (!requested.length || requested.some((s) => !p.scopes.includes(s)))
+      return;
+    return {
+      clientId: token.clientId,
+      organizationId: p.row.organization_id,
+      resource: p.target.id,
+      audience: p.audience,
+      scopes: requested,
     };
   }
 }

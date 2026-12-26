@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.4.0, development foundation with account lifecycle and provider delivery. Initial implementation on a new,
+Version: 0.5.0, development foundation with OAuth service and confidential clients. Initial implementation on a new,
 independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -74,3 +74,20 @@ independent repository; no production deployment or real SMS sent.
   remain unverified. Do not send live traffic without authorization.
 - Next stage: OAuth confidential clients, client credentials with explicit
   audience and machine permissions, introspection and cross-stack SDK examples.
+
+## 0.5.0 — confidential clients, OAuth machine communication and SDK
+
+- Prior 0.4.0 CI was green on 030c853 (local, PostgreSQL, Chromium).
+- Additive client metadata: public/confidential/machine modes, protected secret
+  ciphertext, same-tenant target and approved scopes. Creation/rotation returns
+  the secret once; rotation revokes old client tokens and prior credential.
+- Confidential Code+PKCE, Client Credentials requiring explicit resource and
+  scope, resource/owner-only introspection, current policy revalidation and
+  machine permission check. No browser secrets in OAuth clients.
+- Local production build, HTTP regression (confidential PKCE, target and scope
+  denial, machine introspection isolation, credential rotation and Node SDK
+  invocation) and Chromium confidential-client creation plus prior UI flows all passed.
+- Node server SDK tested against real local IAM; PHP/Laravel and .NET adapter
+  source supplied, runtime verification pending if toolchains unavailable.
+- Next: organization Developer Portal and hash-only API keys with scoped usage,
+  groups and advanced policy, then SaaS onboarding and enterprise operations.

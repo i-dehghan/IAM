@@ -1,0 +1,1 @@
+{"name":"iam-platform/laravel-client","description":"Server-side IAM OAuth client for Laravel","type":"library","require":{"php":"^8.2","illuminate/http":"^11.0|^12.0|^13.0"},"autoload":{"psr-4":{"Iam\\Client\\":"src/"}}}

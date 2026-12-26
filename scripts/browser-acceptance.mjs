@@ -142,6 +142,33 @@ try {
   await memberContext.close();
   // Do not save an active OTP to browser artifacts.
 
+  await page.getByRole("button", { name: "محصولات و Clientها" }).click();
+  await page.getByLabel("نام محصول", { exact: true }).fill("محصول سروری");
+  await page
+    .getByLabel("Client ID", { exact: true })
+    .fill("browser-confidential");
+  await page
+    .locator("select[name=authType]")
+    .selectOption("confidential");
+  await page
+    .getByLabel("Redirect URI دقیق", { exact: true })
+    .fill(config.origin + "/backend/callback");
+  await page.getByRole("button", { name: "ثبت محصول" }).click();
+  await page
+    .getByRole("heading", { name: "کلید محرمانه (فقط همین‌بار)" })
+    .waitFor();
+  await page.getByRole("button", { name: "بستن و فراموش کردن" }).click();
+  assert.equal(
+    await page
+      .getByRole("heading", { name: "کلید محرمانه (فقط همین‌بار)" })
+      .count(),
+    0,
+  );
+  await page.screenshot({
+    path: join(out, "oauth-clients.png"),
+    fullPage: true,
+  });
+
   await page.getByRole("button", { name: "کاربران", exact: true }).click();
   await page.getByRole("heading", { name: "مدیریت عضویت کاربران" }).waitFor();
   await page.screenshot({ path: join(out, "users.png"), fullPage: true });

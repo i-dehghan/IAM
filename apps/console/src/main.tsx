@@ -733,6 +733,7 @@ function Console({ user }: { user: User }) {
     [mailEnabled, setMailEnabled] = useState(false),
     [mail, setMail] = useState<Row[]>([]),
     [providers, setProviders] = useState<Row>(),
+    [newClientSecret, setNewClientSecret] = useState<Row>(),
     [invites, setInvites] = useState<Row[]>([]),
     [access, setAccess] = useState<Row>(),
     [error, setError] = useState(""),
@@ -839,6 +840,22 @@ function Console({ user }: { user: User }) {
       setError((e as Error).message);
     }
   }
+  async function createOAuth(p: string, b: Row) {
+    setError("");
+    setMessage("");
+    setNewClientSecret(undefined);
+    try {
+      const x = await api(p, "POST", b);
+      await refreshOrg();
+      if (x.clientSecret) setNewClientSecret(x);
+      setMessage("تغییرات ذخیره شد.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  useEffect(() => {
+    setNewClientSecret(undefined);
+  }, [org, tab]);
   function form(
     e: FormEvent<HTMLFormElement>,
     submit: (v: Record<string, string>) => void,
@@ -1130,17 +1147,25 @@ function Console({ user }: { user: User }) {
                 className="form-grid"
                 onSubmit={(e) =>
                   form(e, (v) =>
-                    mutate(orgPath + "/applications", {
+                    createOAuth(orgPath + "/applications", {
                       id: v.id,
                       name: v.name,
                       redirectUris: [v.redirect],
                       logoutUris: v.logout ? [v.logout] : [],
+                      authType: v.authType,
                     }),
                   )
                 }
               >
                 <Field label="نام محصول" name="name" />
                 <Field label="Client ID" name="id" ltr />
+                <label>
+                  نوع Client
+                  <select name="authType" aria-label="نوع Client">
+                    <option value="public">Public (SPA)</option>
+                    <option value="confidential">Confidential (Backend)</option>
+                  </select>
+                </label>
                 <Field label="Redirect URI دقیق" name="redirect" ltr />
                 <Field label="Logout URI" name="logout" optional ltr />
                 <button>
@@ -1153,11 +1178,96 @@ function Console({ user }: { user: User }) {
               cols={[
                 "name",
                 "id",
+                "auth_type",
+                "machine_target_id",
                 "redirect_uris",
                 "login_ui_origin",
                 "enabled",
               ]}
+              action={(a) =>
+                a.auth_type !== "public" && (
+                  <button
+                    className="secondary small"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "کلید قبلی و توکن‌های این Client ابطال می‌شوند. ادامه می‌دهید؟",
+                        )
+                      )
+                        createOAuth(
+                          orgPath + "/applications/" + a.id + "/rotate-secret",
+                          {},
+                        );
+                    }}
+                  >
+                    چرخش کلید
+                  </button>
+                )
+              }
             />
+
+            {newClientSecret && (
+              <section className="panel">
+                <h3>کلید محرمانه (فقط همین‌بار)</h3>
+                <p>
+                  کلید را در Secret Store سرویس ذخیره کنید و در کد یا مرورگر
+                  قرار ندهید.
+                </p>
+                <div className="chips">
+                  <span>{newClientSecret.clientSecret}</span>
+                </div>
+                {newClientSecret.audience && (
+                  <p dir="ltr">{newClientSecret.audience}</p>
+                )}
+                <button
+                  className="secondary"
+                  onClick={() => setNewClientSecret(undefined)}
+                >
+                  بستن و فراموش کردن
+                </button>
+              </section>
+            )}
+            {org && apps.some((a) => a.auth_type === "confidential") && (
+              <>
+                <h3>Client Credentials برای سرویس‌ها</h3>
+                <form
+                  className="form-grid"
+                  onSubmit={(e) =>
+                    form(e, (v) =>
+                      createOAuth(orgPath + "/machine-clients", {
+                        id: v.id,
+                        name: v.name,
+                        targetId: v.targetId,
+                        scopes: v.scopes
+                          .split(",")
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      }),
+                    )
+                  }
+                >
+                  <Field label="نام سرویس" name="name" />
+                  <Field label="شناسه سرویس" name="id" ltr />
+                  <label>
+                    محصول مقصد
+                    <select name="targetId" required>
+                      <option value="">انتخاب کنید</option>
+                      {apps
+                        .filter(
+                          (a) => a.enabled && a.auth_type === "confidential",
+                        )
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <Field label="مجوزهای مقصد با کاما" name="scopes" ltr />
+                  <button>ایجاد کلاینت سرویس</button>
+                </form>
+              </>
+            )}
             {me?.platformAdmin && org && apps.length > 0 && (
               <>
                 <h3>صفحه ورود اختصاصی محصول</h3>
@@ -1461,6 +1571,8 @@ function Field({
   );
 }
 const titles: Row = {
+  auth_type: "نوع Client",
+  machine_target_id: "مقصد سرویس",
   mode: "حالت",
   configured: "پیکربندی‌شده",
   liveVerified: "تأیید زنده",

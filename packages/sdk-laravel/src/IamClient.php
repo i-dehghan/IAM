@@ -1,0 +1,53 @@
+<?php
+declare(strict_types=1);
+
+namespace Iam\Client;
+
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+/** Server-side IAM client. Store credentials in protected Laravel config, not frontend JS. */
+final class IamClient
+{
+    private ?array $metadata = null;
+    private readonly string $issuer;
+    public function __construct(string $issuer, private readonly string $clientId, private readonly string $clientSecret)
+    {
+        $parts = parse_url($issuer);
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host']) ||
+            ($parts['scheme'] !== 'https' && !($parts['scheme'] === 'http' && in_array($parts['host'], ['localhost','127.0.0.1','[::1]'], true)))) {
+            throw new RuntimeException('IAM issuer must use HTTPS');
+        }
+        $this->issuer = rtrim($issuer,'/');
+    }
+    private function discovery(): array
+    {
+        if ($this->metadata !== null) return $this->metadata;
+        $m = Http::timeout(8)->withoutRedirecting()->get($this->issuer.'/.well-known/openid-configuration')->throw()->json();
+        if (($m['issuer'] ?? null) !== $this->issuer) throw new RuntimeException('IAM issuer mismatch');
+        $origin = parse_url($this->issuer);
+        foreach (['token_endpoint','introspection_endpoint','revocation_endpoint'] as $key) {
+            $endpoint = parse_url($m[$key] ?? '');
+            foreach (['scheme','host','port'] as $part) if (($origin[$part]??null)!==($endpoint[$part]??null)) throw new RuntimeException('Untrusted IAM endpoint');
+        }
+        return $this->metadata = $m;
+    }
+    private function form(string $endpoint,array $data): array
+    {
+        $url=$this->discovery()[$endpoint];
+        $res=Http::asForm()->timeout(8)->withoutRedirecting()->withBasicAuth(rawurlencode($this->clientId),rawurlencode($this->clientSecret))->post($url,$data)->throw();
+        return $res->json() ?? [];
+    }
+    public function clientCredentials(string $resource,array $scopes): array
+    {
+        return $this->form('token_endpoint',['grant_type'=>'client_credentials','resource'=>$resource,'scope'=>implode(' ',$scopes)]);
+    }
+    public function introspect(string $token,string $expectedAudience): array
+    {
+        $result=$this->form('introspection_endpoint',['token'=>$token]);
+        if (($result['active']??false)!==true || ($result['iss']??null)!==$this->issuer ||
+            !in_array($expectedAudience,(array)($result['aud']??[]),true)) return ['active'=>false];
+        return $result;
+    }
+    public function revoke(string $token): void { $this->form('revocation_endpoint',['token'=>$token]); }
+}

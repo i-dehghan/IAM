@@ -51,10 +51,7 @@
                     },
                     "prompt": {
                       "type": "string",
-                      "enum": [
-                        "login",
-                        "consent"
-                      ]
+                      "enum": ["login", "consent"]
                     },
                     "scopes": {
                       "type": "array",
@@ -185,10 +182,7 @@
                     "description": "Required when captcha.required is true. Turnstile action iam_login."
                   }
                 },
-                "required": [
-                  "identifier",
-                  "password"
-                ],
+                "required": ["identifier", "password"],
                 "additionalProperties": false
               }
             }
@@ -263,9 +257,7 @@
                     "description": "Required when captcha.required is true. Turnstile action iam_login."
                   }
                 },
-                "required": [
-                  "mobile"
-                ],
+                "required": ["mobile"],
                 "additionalProperties": false
               }
             }
@@ -340,9 +332,7 @@
                     "pattern": "^[0-9]{6}$"
                   }
                 },
-                "required": [
-                  "code"
-                ],
+                "required": ["code"],
                 "additionalProperties": false
               }
             }
@@ -484,9 +474,7 @@
                     "type": "boolean"
                   }
                 },
-                "required": [
-                  "accept"
-                ],
+                "required": ["accept"],
                 "additionalProperties": false
               }
             }
@@ -605,16 +593,11 @@
                 "type": "object",
                 "properties": {
                   "origin": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
+                    "type": ["string", "null"],
                     "description": "Exact pre-approved origin; null restores default IAM UI"
                   }
                 },
-                "required": [
-                  "origin"
-                ],
+                "required": ["origin"],
                 "additionalProperties": false
               }
             }
@@ -677,9 +660,7 @@
                     "maxLength": 80
                   }
                 },
-                "required": [
-                  "permission"
-                ]
+                "required": ["permission"]
               }
             }
           }
@@ -739,9 +720,7 @@
                     "pattern": "^(?:[0-9]{6}|[A-Za-z0-9_-]{22})$"
                   }
                 },
-                "required": [
-                  "code"
-                ],
+                "required": ["code"],
                 "additionalProperties": false
               }
             }
@@ -810,9 +789,7 @@
                     "format": "email"
                   }
                 },
-                "required": [
-                  "email"
-                ],
+                "required": ["email"],
                 "additionalProperties": false
               }
             }
@@ -960,11 +937,7 @@
                     "maxLength": 2048
                   }
                 },
-                "required": [
-                  "token",
-                  "name",
-                  "password"
-                ],
+                "required": ["token", "name", "password"],
                 "additionalProperties": false
               }
             }
@@ -1009,9 +982,7 @@
                     "maxLength": 2048
                   }
                 },
-                "required": [
-                  "email"
-                ],
+                "required": ["email"],
                 "additionalProperties": false
               }
             }
@@ -1058,10 +1029,7 @@
                     "maxLength": 256
                   }
                 },
-                "required": [
-                  "token",
-                  "password"
-                ],
+                "required": ["token", "password"],
                 "additionalProperties": false
               }
             }
@@ -1132,9 +1100,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "password"
-                ],
+                "required": ["password"],
                 "additionalProperties": false
               }
             }
@@ -1178,9 +1144,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "code"
-                ],
+                "required": ["code"],
                 "additionalProperties": false
               }
             }
@@ -1227,10 +1191,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "password",
-                  "code"
-                ],
+                "required": ["password", "code"],
                 "additionalProperties": false
               }
             }
@@ -1282,6 +1243,158 @@
           },
           "403": {
             "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org}/machine-clients": {
+      "post": {
+        "summary": "Register a machine OAuth client scoped to a confidential product",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "targetId": {
+                    "type": "string"
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": ["id", "name", "targetId", "scopes"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org}/applications/{app}/rotate-secret": {
+      "post": {
+        "summary": "Rotate confidential credential and revoke old client tokens",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/service/check": {
+      "post": {
+        "summary": "Evaluate a machine permission for explicit resource",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "resource": {
+                    "type": "string"
+                  },
+                  "permission": {
+                    "type": "string"
+                  }
+                },
+                "required": ["resource", "permission"],
+                "additionalProperties": false
+              }
+            }
           }
         }
       }

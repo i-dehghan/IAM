@@ -22,6 +22,11 @@ CREATE TABLE IF NOT EXISTS sandbox_messages (id uuid PRIMARY KEY, interaction_id
 CREATE TABLE IF NOT EXISTS memberships (organization_id uuid REFERENCES organizations(id), identity_id uuid REFERENCES identities(id), org_admin boolean NOT NULL DEFAULT false, enabled boolean NOT NULL DEFAULT true, PRIMARY KEY(organization_id,identity_id));
 CREATE TABLE IF NOT EXISTS applications (id text PRIMARY KEY, organization_id uuid NOT NULL REFERENCES organizations(id), name text NOT NULL, redirect_uris jsonb NOT NULL, logout_uris jsonb NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS login_ui_origin text;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS auth_type text NOT NULL DEFAULT 'public' CHECK(auth_type IN ('public','confidential','machine'));
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS client_secret_ciphertext text;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS machine_target_id text REFERENCES applications(id);
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS machine_scopes jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS secret_rotated_at timestamptz;
 CREATE TABLE IF NOT EXISTS roles (id uuid PRIMARY KEY, application_id text REFERENCES applications(id), name text NOT NULL, UNIQUE(application_id,name), UNIQUE(id,application_id));
 CREATE TABLE IF NOT EXISTS permissions (application_id text REFERENCES applications(id), code text NOT NULL, PRIMARY KEY(application_id,code));
 CREATE TABLE IF NOT EXISTS role_permissions (role_id uuid, application_id text, code text, PRIMARY KEY(role_id,code), FOREIGN KEY(role_id,application_id) REFERENCES roles(id,application_id), FOREIGN KEY(application_id,code) REFERENCES permissions(application_id,code));

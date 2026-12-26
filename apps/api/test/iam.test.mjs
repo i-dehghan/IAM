@@ -1,3 +1,4 @@
+import { IamClient } from "../../../packages/sdk-node/index.mjs";
 import * as OTPAuth from "otpauth";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -154,6 +155,7 @@ async function login(
   identifier = "member",
   password = pass,
   mfaCode,
+  clientSecret,
 ) {
   const callback =
     config.origin +
@@ -185,13 +187,22 @@ async function login(
       const tokenReq = () =>
         browser.request("/oidc/token", {
           method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            ...(clientSecret
+              ? {
+                  Authorization:
+                    "Basic " +
+                    Buffer.from(client + ":" + clientSecret).toString("base64"),
+                }
+              : {}),
+          },
           body: new URLSearchParams({
             grant_type: "authorization_code",
             code,
             code_verifier: verifier,
             redirect_uri: callback,
-            client_id: client,
+            ...(clientSecret ? {} : { client_id: client }),
           }),
         });
       const t = await tokenReq(),
@@ -291,6 +302,225 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     );
     assert.equal(adminList.status, 200);
     assert.equal(allOrgs.length, 2);
+    // OAuth confidential client and machine-to-machine flow. Secrets are returned
+    // only on creation/rotation; resource and scopes cannot be widened by callers.
+    const appPath = "/api/v1/organizations/" + org + "/applications";
+    const [confidentialResult, confidential] = await adminBrowser.json(
+      appPath,
+      {
+        id: "api-target",
+        name: "API Target",
+        authType: "confidential",
+        redirectUris: [config.origin + "/api-target/callback"],
+        logoutUris: [config.origin + "/api-target"],
+      },
+      administrator.tokens.access_token,
+    );
+    assert.equal(confidentialResult.status, 201);
+    assert.match(confidential.clientSecret, /^[A-Za-z0-9_-]{43}$/);
+    const [otherResult, otherClient] = await adminBrowser.json(
+      appPath,
+      {
+        id: "api-unrelated",
+        name: "Unrelated",
+        authType: "confidential",
+        redirectUris: [config.origin + "/api-unrelated/callback"],
+      },
+      administrator.tokens.access_token,
+    );
+    assert.equal(otherResult.status, 201);
+    const [roleCreated] = await adminBrowser.json(
+      appPath + "/api-target/roles",
+      { name: "API reader", permissions: ["orders.read", "orders.write"] },
+      administrator.tokens.access_token,
+    );
+    assert.equal(roleCreated.status, 201);
+    const [machineResponse, machine] = await adminBrowser.json(
+      "/api/v1/organizations/" + org + "/machine-clients",
+      {
+        id: "machine-job",
+        name: "Integration Job",
+        targetId: "api-target",
+        scopes: ["orders.read"],
+      },
+      administrator.tokens.access_token,
+    );
+    assert.equal(machineResponse.status, 201);
+    assert.equal(machine.audience, "urn:iam:api:api-target");
+    const [, listedApps] = await adminBrowser.json(
+      appPath,
+      undefined,
+      administrator.tokens.access_token,
+    );
+    assert.equal(
+      listedApps.some(
+        (a) =>
+          a.client_secret_ciphertext !== undefined ||
+          a.clientSecret !== undefined,
+      ),
+      false,
+    );
+    const secretHeaders = (id, secret) => ({
+      "content-type": "application/x-www-form-urlencoded",
+      Authorization:
+        "Basic " + Buffer.from(id + ":" + secret).toString("base64"),
+    });
+    const machineRequest = (scope, resource, secret = machine.clientSecret) =>
+      fetch(config.origin + "/oidc/token", {
+        method: "POST",
+        headers: secretHeaders(machine.id, secret),
+        body: new URLSearchParams({
+          grant_type: "client_credentials",
+          scope,
+          ...(resource ? { resource } : {}),
+        }),
+      });
+    assert.notEqual(
+      (await machineRequest("orders.read", "urn:iam:api:api-unrelated")).status,
+      200,
+    );
+    assert.notEqual(
+      (await machineRequest("orders.write", machine.audience)).status,
+      200,
+    );
+    assert.notEqual(
+      (await machineRequest("orders.read", undefined)).status,
+      200,
+    );
+    const machineTokenResponse = await machineRequest(
+      "orders.read",
+      machine.audience,
+    );
+    const machineToken = await machineTokenResponse.json();
+    assert.equal(
+      machineTokenResponse.status,
+      200,
+      JSON.stringify(machineToken),
+    );
+    assert.ok(machineToken.access_token);
+    assert.ok(machineToken.expires_in <= 180);
+    const introspect = (id, secret, token) =>
+      fetch(config.origin + "/oidc/token/introspection", {
+        method: "POST",
+        headers: secretHeaders(id, secret),
+        body: new URLSearchParams({ token }),
+      }).then((r) => r.json());
+    const introspected = await introspect(
+      confidential.id,
+      confidential.clientSecret,
+      machineToken.access_token,
+    );
+    assert.equal(introspected.active, true, JSON.stringify(introspected));
+    assert.equal(introspected.aud, machine.audience);
+    const unrelated = await introspect(
+      otherClient.id,
+      otherClient.clientSecret,
+      machineToken.access_token,
+    );
+    assert.equal(unrelated.active, false);
+    const sdkMachine = new IamClient({
+      issuer: config.origin + "/oidc",
+      clientId: machine.id,
+      clientSecret: machine.clientSecret,
+    });
+    const sdkTarget = new IamClient({
+      issuer: config.origin + "/oidc",
+      clientId: confidential.id,
+      clientSecret: confidential.clientSecret,
+    });
+    const sdkToken = await sdkMachine.clientCredentials(machine.audience, [
+      "orders.read",
+    ]);
+    assert.equal(
+      (await sdkTarget.introspect(sdkToken.access_token, machine.audience))
+        .active,
+      true,
+    );
+    assert.equal(
+      (
+        await sdkTarget.introspect(
+          sdkToken.access_token,
+          "urn:iam:api:api-unrelated",
+        )
+      ).active,
+      false,
+    );
+    await sdkMachine.revoke(sdkToken.access_token);
+    assert.equal(
+      (await sdkTarget.introspect(sdkToken.access_token, machine.audience))
+        .active,
+      false,
+    );
+
+    const [machineCheck, checked] = await browser.json(
+      "/api/v1/service/check",
+      { resource: "api-target", permission: "orders.read" },
+      machineToken.access_token,
+    );
+    assert.equal(machineCheck.status, 201);
+    assert.equal(checked.allowed, true);
+    const [wrongScope, wrongDecision] = await browser.json(
+      "/api/v1/service/check",
+      { resource: "api-target", permission: "orders.write" },
+      machineToken.access_token,
+    );
+    assert.equal(wrongScope.status, 201);
+    assert.equal(wrongDecision.allowed, false);
+    const [wrongResource] = await browser.json(
+      "/api/v1/service/check",
+      { resource: "api-unrelated", permission: "orders.read" },
+      machineToken.access_token,
+    );
+    assert.equal(wrongResource.status, 403);
+    const [humanDenied] = await browser.json(
+      "/api/v1/access/me",
+      undefined,
+      machineToken.access_token,
+    );
+    assert.equal(humanDenied.status, 401);
+    const confidentialLogin = await login(
+      new Browser(),
+      "api-target",
+      "member",
+      pass,
+      undefined,
+      confidential.clientSecret,
+    );
+    assert.ok(confidentialLogin.tokens.access_token);
+    const userIntrospected = await introspect(
+      confidential.id,
+      confidential.clientSecret,
+      confidentialLogin.tokens.access_token,
+    );
+    assert.equal(userIntrospected.active, true);
+    const [rotate, rotated] = await adminBrowser.json(
+      appPath + "/machine-job/rotate-secret",
+      {},
+      administrator.tokens.access_token,
+    );
+    assert.equal(rotate.status, 201);
+    assert.notEqual(rotated.clientSecret, machine.clientSecret);
+    assert.notEqual(
+      (await machineRequest("orders.read", machine.audience)).status,
+      200,
+    );
+    const expired = await introspect(
+      confidential.id,
+      confidential.clientSecret,
+      machineToken.access_token,
+    );
+    assert.equal(expired.active, false);
+    assert.equal(
+      (
+        await machineRequest(
+          "orders.read",
+          machine.audience,
+          rotated.clientSecret,
+        )
+      ).status,
+      200,
+    );
+
     const [providerDenied] = await consoleBrowser.json(
       "/api/v1/providers/status",
       undefined,
