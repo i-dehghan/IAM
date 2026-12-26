@@ -1,0 +1,516 @@
+import {
+  Injectable,
+  UnauthorizedException,
+  ForbiddenException,
+  NotFoundException,
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Body,
+  Param,
+  Req,
+  UseGuards,
+  CanActivate,
+  ExecutionContext,
+} from "@nestjs/common";
+import type { Request } from "express";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { Database, Sql } from "../platform/db.js";
+import {
+  IdentityService,
+  hashPassword,
+  normalizeMobile,
+  audit,
+} from "../identity/service.js";
+import { OidcService } from "../protocol/service.js";
+import { decryptCode as readSandboxCode } from "../notification/service.js";
+import { config } from "../platform/config.js";
+import {
+  parse,
+  uuid,
+  slug,
+  name,
+  email,
+  password,
+  redirect,
+} from "../platform/validation.js";
+type Principal = {
+  id: string;
+  client: string;
+  grantId: string;
+  sessionUid?: string;
+};
+type ApiRequest = Request & { principal: Principal };
+@Injectable()
+export class TokenGuard implements CanActivate {
+  constructor(
+    private oidc: OidcService,
+    private identities: IdentityService,
+  ) {}
+  async canActivate(ctx: ExecutionContext) {
+    const req = ctx.switchToHttp().getRequest<ApiRequest>();
+    const t = req
+      .get("authorization")
+      ?.match(/^Bearer ([A-Za-z0-9._~-]+)$/i)?.[1];
+    const p = t ? await this.oidc.principal(t) : undefined;
+    if (!p || !(await this.identities.allowed(p.id, p.client)))
+      throw new UnauthorizedException();
+    req.principal = p;
+    return true;
+  }
+}
+@Injectable()
+export class DirectoryService {
+  constructor(
+    private db: Database,
+    private identities: IdentityService,
+  ) {}
+  async admin(p: Principal, org?: string) {
+    if (p.client !== "iam-console") throw new ForbiddenException();
+    const u = await this.identities.user(p.id);
+    if (!u) throw new UnauthorizedException();
+    if (u.platform_admin) return u;
+    if (
+      org &&
+      (
+        await this.db.query(
+          "SELECT 1 FROM memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.organization_id=$1 AND m.identity_id=$2 AND m.org_admin AND m.enabled AND o.enabled",
+          [org, p.id],
+        )
+      ).length
+    )
+      return u;
+    throw new ForbiddenException();
+  }
+  async organizations(p: Principal) {
+    if (p.client !== "iam-console") throw new ForbiddenException();
+    const u = await this.identities.user(p.id);
+    if (u?.platform_admin)
+      return this.db.query("SELECT * FROM organizations ORDER BY name");
+    return this.db.query(
+      "SELECT o.* FROM organizations o JOIN memberships m ON m.organization_id=o.id WHERE m.identity_id=$1 AND m.org_admin AND m.enabled AND o.enabled ORDER BY o.name",
+      [p.id],
+    );
+  }
+  async createOrg(p: Principal, input: { slug: string; name: string }) {
+    await this.admin(p);
+    const id = randomUUID();
+    await this.db.tx(async (q) => {
+      await q.query(
+        "INSERT INTO organizations(id,slug,name) VALUES($1,$2,$3)",
+        [id, input.slug, input.name],
+      );
+      await audit(q, "organization.created", p.id, id, id);
+    });
+    return { id };
+  }
+  async app(org: string, id: string, q: Sql = this.db) {
+    const [a] = await q.query(
+      "SELECT * FROM applications WHERE organization_id=$1 AND id=$2",
+      [org, id],
+    );
+    if (!a) throw new NotFoundException();
+    return a;
+  }
+  async roles(org: string, id: string) {
+    await this.app(org, id);
+    return this.db.query(
+      "SELECT r.id,r.name,coalesce(jsonb_agg(rp.code) FILTER(WHERE rp.code IS NOT NULL),'[]'::jsonb) AS permissions FROM roles r LEFT JOIN role_permissions rp ON rp.role_id=r.id WHERE r.application_id=$1 GROUP BY r.id ORDER BY r.name",
+      [id],
+    );
+  }
+  async addMember(
+    p: Principal,
+    org: string,
+    input: {
+      email: string;
+      username?: string;
+      name: string;
+      password: string;
+      mobile?: string;
+      orgAdmin: boolean;
+    },
+  ) {
+    await this.admin(p, org);
+    const mobile = input.mobile ? normalizeMobile(input.mobile) : undefined;
+    if (input.mobile && !mobile) throw new ForbiddenException("Invalid mobile");
+    const hash = await hashPassword(input.password);
+    return this.db.tx(async (q) => {
+      // Existing global identities cannot be overwritten by a tenant administrator.
+      const [created] = await q.query(
+        "INSERT INTO identities(id,email,mobile,name,password_hash,username) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(email) DO NOTHING RETURNING id",
+        [
+          randomUUID(),
+          input.email,
+          mobile ?? null,
+          input.name,
+          hash,
+          input.username ?? null,
+        ],
+      );
+      const id =
+        created?.id ??
+        (
+          await q.query("SELECT id FROM identities WHERE email=$1", [
+            input.email,
+          ])
+        )[0]?.id;
+      if (!id) throw new ForbiddenException();
+      await q.query(
+        "INSERT INTO memberships(organization_id,identity_id,org_admin) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+        [org, id, input.orgAdmin],
+      );
+      await audit(q, "membership.added", p.id, org, id);
+      return { id };
+    });
+  }
+  async setMembership(p: Principal, org: string, id: string, enabled: boolean) {
+    await this.admin(p, org);
+    if (id === p.id && !enabled)
+      throw new ForbiddenException("Cannot disable own membership");
+    await this.db.tx(async (q) => {
+      const r = await q.query(
+        "UPDATE memberships SET enabled=$3 WHERE organization_id=$1 AND identity_id=$2 RETURNING identity_id",
+        [org, id, enabled],
+      );
+      if (!r.length) throw new NotFoundException();
+      if (!enabled) {
+        await q.query(
+          "DELETE FROM oidc_records WHERE payload->>'accountId'=$2 AND (payload->>'clientId' IN (SELECT id FROM applications WHERE organization_id=$1) OR payload->>'clientId'='iam-console')",
+          [org, id],
+        );
+      }
+      await audit(
+        q,
+        enabled ? "membership.enabled" : "membership.disabled",
+        p.id,
+        org,
+        id,
+      );
+    });
+  }
+  async permissions(p: Principal) {
+    if (p.client === "iam-console")
+      throw new ForbiddenException(
+        "Management tokens are not application tokens",
+      );
+    const [a] = await this.db.query(
+      "SELECT organization_id FROM applications WHERE id=$1 AND enabled",
+      [p.client],
+    );
+    if (!a) throw new ForbiddenException();
+    const rows = await this.db.query(
+      "SELECT DISTINCT rp.code FROM assignments x JOIN roles r ON r.id=x.role_id JOIN role_permissions rp ON rp.role_id=r.id AND rp.application_id=r.application_id JOIN applications a ON a.id=r.application_id JOIN memberships m ON m.organization_id=a.organization_id AND m.identity_id=x.identity_id WHERE x.identity_id=$1 AND a.id=$2 AND m.enabled ORDER BY rp.code",
+      [p.id, p.client],
+    );
+    return {
+      subject: p.id,
+      application: p.client,
+      organizationId: a.organization_id,
+      permissions: rows.map((r) => r.code),
+    };
+  }
+}
+const orgBody = z.object({ slug, name }).strict();
+const memberBody = z
+  .object({
+    email,
+    name,
+    password,
+    username: z
+      .string()
+      .regex(/^[a-z][a-z0-9._-]{2,63}$/)
+      .optional(),
+    mobile: z.string().max(25).optional(),
+    orgAdmin: z.boolean().default(false),
+  })
+  .strict();
+const appBody = z
+  .object({
+    id: slug,
+    name,
+    redirectUris: z.array(redirect).min(1).max(10),
+    logoutUris: z.array(redirect).max(10).default([]),
+  })
+  .strict();
+const roleBody = z
+  .object({
+    name,
+    permissions: z
+      .array(z.string().regex(/^[a-z][a-z0-9._:-]{1,79}$/))
+      .max(100),
+  })
+  .strict();
+@Controller("api/v1")
+@UseGuards(TokenGuard)
+export class ManagementController {
+  constructor(
+    private db: Database,
+    private directory: DirectoryService,
+    private identities: IdentityService,
+  ) {}
+  private oid(v: string) {
+    return parse(uuid, v);
+  }
+  @Get("me")
+  async me(@Req() r: ApiRequest) {
+    const u = await this.identities.user(r.principal.id);
+    return {
+      id: u!.id,
+      email: u!.email,
+      name: u!.name,
+      platformAdmin: u!.platform_admin,
+      client: r.principal.client,
+    };
+  }
+  @Get("organizations")
+  list(@Req() r: ApiRequest) {
+    return this.directory.organizations(r.principal);
+  }
+  @Post("organizations")
+  create(@Req() r: ApiRequest, @Body() b: unknown) {
+    return this.directory.createOrg(r.principal, parse(orgBody, b));
+  }
+  @Get("organizations/:org/users")
+  async users(@Req() r: ApiRequest, @Param("org") v: string) {
+    const org = this.oid(v);
+    await this.directory.admin(r.principal, org);
+    return this.db.query(
+      "SELECT i.id,i.email,i.username,i.name,i.mobile,m.org_admin,m.enabled FROM memberships m JOIN identities i ON i.id=m.identity_id WHERE m.organization_id=$1 ORDER BY i.name",
+      [org],
+    );
+  }
+  @Post("organizations/:org/users")
+  addUser(@Req() r: ApiRequest, @Param("org") v: string, @Body() b: unknown) {
+    return this.directory.addMember(
+      r.principal,
+      this.oid(v),
+      parse(memberBody, b),
+    );
+  }
+  @Patch("organizations/:org/users/:id")
+  async status(
+    @Req() r: ApiRequest,
+    @Param("org") v: string,
+    @Param("id") id: string,
+    @Body() b: unknown,
+  ) {
+    await this.directory.setMembership(
+      r.principal,
+      this.oid(v),
+      this.oid(id),
+      parse(z.object({ enabled: z.boolean() }).strict(), b).enabled,
+    );
+    return { ok: true };
+  }
+  @Get("organizations/:org/applications")
+  async apps(@Req() r: ApiRequest, @Param("org") v: string) {
+    const org = this.oid(v);
+    await this.directory.admin(r.principal, org);
+    return this.db.query(
+      "SELECT * FROM applications WHERE organization_id=$1 ORDER BY name",
+      [org],
+    );
+  }
+  @Post("organizations/:org/applications")
+  async createApp(
+    @Req() r: ApiRequest,
+    @Param("org") v: string,
+    @Body() b: unknown,
+  ) {
+    const org = this.oid(v);
+    await this.directory.admin(r.principal, org);
+    const x = parse(appBody, b);
+    if (x.id === "iam-console") throw new ForbiddenException();
+    await this.db.tx(async (q) => {
+      await q.query(
+        "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris) VALUES($1,$2,$3,$4,$5)",
+        [
+          x.id,
+          org,
+          x.name,
+          JSON.stringify(x.redirectUris),
+          JSON.stringify(x.logoutUris),
+        ],
+      );
+      await audit(q, "application.created", r.principal.id, org, x.id);
+    });
+    return { id: x.id };
+  }
+  @Get("organizations/:org/applications/:app/roles")
+  async roles(
+    @Req() r: ApiRequest,
+    @Param("org") v: string,
+    @Param("app") id: string,
+  ) {
+    const org = this.oid(v);
+    await this.directory.admin(r.principal, org);
+    return this.directory.roles(org, id);
+  }
+  @Post("organizations/:org/applications/:app/roles")
+  async createRole(
+    @Req() r: ApiRequest,
+    @Param("org") v: string,
+    @Param("app") app: string,
+    @Body() b: unknown,
+  ) {
+    const org = this.oid(v);
+    await this.directory.admin(r.principal, org);
+    await this.directory.app(org, app);
+    const x = parse(roleBody, b);
+    const id = randomUUID();
+    await this.db.tx(async (q) => {
+      await q.query(
+        "INSERT INTO roles(id,application_id,name) VALUES($1,$2,$3)",
+        [id, app, x.name],
+      );
+      for (const code of new Set(x.permissions)) {
+        await q.query(
+          "INSERT INTO permissions(application_id,code) VALUES($1,$2) ON CONFLICT DO NOTHING",
+          [app, code],
+        );
+        await q.query(
+          "INSERT INTO role_permissions(role_id,application_id,code) VALUES($1,$2,$3)",
+          [id, app, code],
+        );
+      }
+      await audit(q, "role.created", r.principal.id, org, id);
+    });
+    return { id };
+  }
+  @Post("organizations/:org/applications/:app/assignments")
+  async assign(
+    @Req() r: ApiRequest,
+    @Param("org") v: string,
+    @Param("app") app: string,
+    @Body() b: unknown,
+  ) {
+    const org = this.oid(v);
+    await this.directory.admin(r.principal, org);
+    await this.directory.app(org, app);
+    const x = parse(
+      z
+        .object({
+          identityId: uuid,
+          roleId: uuid,
+          enabled: z.boolean().default(true),
+        })
+        .strict(),
+      b,
+    );
+    await this.db.tx(async (q) => {
+      const ok = await q.query(
+        "SELECT 1 FROM memberships m JOIN roles r ON r.application_id=$3 WHERE m.organization_id=$1 AND m.identity_id=$2 AND m.enabled AND r.id=$4",
+        [org, x.identityId, app, x.roleId],
+      );
+      if (!ok.length) throw new NotFoundException();
+      if (x.enabled)
+        await q.query(
+          "INSERT INTO assignments(identity_id,role_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
+          [x.identityId, x.roleId],
+        );
+      else
+        await q.query(
+          "DELETE FROM assignments WHERE identity_id=$1 AND role_id=$2",
+          [x.identityId, x.roleId],
+        );
+      await audit(
+        q,
+        x.enabled ? "role.assigned" : "role.revoked",
+        r.principal.id,
+        org,
+        x.roleId,
+      );
+    });
+    return { ok: true };
+  }
+  @Get("organizations/:org/applications/:app/assignments")
+  async assignments(
+    @Req() r: ApiRequest,
+    @Param("org") v: string,
+    @Param("app") app: string,
+  ) {
+    const org = this.oid(v);
+    await this.directory.admin(r.principal, org);
+    await this.directory.app(org, app);
+    return this.db.query(
+      "SELECT x.identity_id,x.role_id FROM assignments x JOIN roles r ON r.id=x.role_id JOIN memberships m ON m.identity_id=x.identity_id AND m.organization_id=$2 WHERE r.application_id=$1 AND m.enabled",
+      [app, org],
+    );
+  }
+  @Get("organizations/:org/audit")
+  async events(@Req() r: ApiRequest, @Param("org") v: string) {
+    const org = this.oid(v);
+    await this.directory.admin(r.principal, org);
+    return this.db.query(
+      "SELECT * FROM audit_events WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 100",
+      [org],
+    );
+  }
+  @Get("access/me")
+  permissionList(@Req() r: ApiRequest) {
+    return this.directory.permissions(r.principal);
+  }
+  @Post("access/check")
+  async check(@Req() r: ApiRequest, @Body() b: unknown) {
+    const { permission } = parse(
+      z.object({ permission: z.string().max(80) }).strict(),
+      b,
+    );
+    const p = await this.directory.permissions(r.principal);
+    return { ...p, allowed: p.permissions.includes(permission) };
+  }
+  @Get("sandbox/messages")
+  async sandbox(@Req() r: ApiRequest) {
+    await this.directory.admin(r.principal);
+    if (config.production || config.otpMode !== "sandbox")
+      throw new NotFoundException();
+    const rows = await this.db.query(
+      "SELECT id,interaction_id,recipient,ciphertext,created_at,expires_at FROM sandbox_messages WHERE expires_at>now() ORDER BY created_at DESC LIMIT 50",
+    );
+    return rows.map(({ ciphertext, interaction_id, ...m }) => ({
+      ...m,
+      code: readSandboxCode(interaction_id, ciphertext),
+    }));
+  }
+  @Post("identities/:id/google")
+  async linkGoogle(
+    @Req() r: ApiRequest,
+    @Param("id") v: string,
+    @Body() b: unknown,
+  ) {
+    await this.directory.admin(r.principal);
+    const id = this.oid(v);
+    const x = parse(
+      z.object({ subject: z.string().regex(/^[0-9]{5,64}$/) }).strict(),
+      b,
+    );
+    await this.db.tx(async (q) => {
+      await q.query(
+        "INSERT INTO external_identities(issuer,subject,identity_id) VALUES($1,$2,$3)",
+        ["https://accounts.google.com", x.subject, id],
+      );
+      await audit(q, "identity.google_linked", r.principal.id, null, id);
+    });
+    return { ok: true };
+  }
+  @Get("sessions")
+  async sessions(@Req() r: ApiRequest) {
+    return this.db.query(
+      "SELECT id,payload->>'uid' AS uid,payload->>'loginTs' AS login_ts,expires_at FROM oidc_records WHERE model='Session' AND payload->>'accountId'=$1 AND expires_at>now()",
+      [r.principal.id],
+    );
+  }
+  @Post("sessions/revoke-all")
+  async revoke(@Req() r: ApiRequest) {
+    await this.db.tx(async (q) => {
+      await q.query("DELETE FROM oidc_records WHERE payload->>'accountId'=$1", [
+        r.principal.id,
+      ]);
+      await audit(q, "sessions.revoked", r.principal.id, null, r.principal.id);
+    });
+    return { ok: true };
+  }
+}

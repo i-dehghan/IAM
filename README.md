@@ -1,7 +1,87 @@
-# IAM Platform
+# IAM Platform | پلتفرم هویت و دسترسی
 
-Independent multi-tenant identity and access management platform.
+A standalone, multi-organization identity platform using NestJS, React,
+TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
+applications with separate organization and application permissions.
 
-NestJS, React, TypeScript, PostgreSQL, OAuth 2.0 and OpenID Connect.
+**0.1.0 – development foundation. Not approved for production.**
 
-Development in progress. This repository does not contain production credentials or organization data.
+## Run locally (Windows / Linux / macOS)
+
+Install Node.js 24 LTS. In the repository root:
+
+```bash
+npm ci
+npm run build
+npm run setup
+npm start
+```
+
+Open http://localhost:8080/console. Setup creates a persistent local
+PostgreSQL-compatible PGlite database under ignored `.data/`, random signing
+and cookie keys, and a single administrator named `admin`. If no bootstrap
+password is configured, a strong random password is displayed **once**.
+Repeated setup preserves existing data and credentials. Do not copy the
+generated keys or database into source control.
+
+To use the isolated development SMS inbox, copy `.env.example` to `.env`
+and restart. `OTP_MODE=sandbox` never contacts a network SMS provider. A
+platform administrator can open the test inbox in the Console. Use synthetic
+mobile numbers only; the mode is rejected in Production. For Kavenegar, configure a dedicated PostgreSQL database,
+`OTP_MODE=kavenegar`, `KAVENEGAR_API_KEY` and an approved
+`KAVENEGAR_TEMPLATE`; start the independent delivery process with
+`npm run worker` in a separate terminal. The API writes a transactional
+outbox and the worker atomically claims messages, removes encrypted payloads
+after dispatch, and does not retry unknown outcomes. Actual sending requires
+separate operational acceptance.
+No key is included.
+
+To use an external PostgreSQL instance, configure a dedicated empty development
+database via `DATABASE_URL` before setup. Never run the integrated test suite
+against a customer database.
+
+## SSO integration
+
+OIDC discovery: `http://localhost:8080/oidc/.well-known/openid-configuration`.
+Create organizations, membership users, applications and product roles in the
+console. Register **exact** redirect and logout URIs. Clients use Authorization
+Code + S256 PKCE, with state/nonce validation in their OIDC client.
+The initial release supports public clients. Access tokens are opaque and
+short-lived; the ID token is a signed JWT for authentication, not an API access
+token. Applications must not trust an ID token as an API bearer credential.
+With a product access token call `GET /api/v1/access/me` and
+`POST /api/v1/access/check` with `{"permission":"orders.read"}`.
+The server determines organization and application from the token, not request
+input. The product API must also enforce resource-level permissions.
+
+For a local two-client check register `client-a` and `client-b` under the same
+organization, callback addresses `http://localhost:8080/client-a/callback`
+and `http://localhost:8080/client-b/callback`, respective logout addresses
+without `/callback`. Assign different roles to a member. Open
+`/client-a` then `/client-b` in the same browser. The IdP reuses its session;
+each client has its own consent/token. These pages are integration harnesses,
+not customer products.
+
+## Google sign-in
+
+Register a Google OAuth web client with an authorized redirect URI of
+`PUBLIC_ORIGIN/federation/google/callback`. Set `GOOGLE_CLIENT_ID` and
+`GOOGLE_CLIENT_SECRET` privately. Link the immutable Google subject to a
+pre-existing identity using the platform-admin API
+`POST /api/v1/identities/{id}/google` with `{"subject":"..."}`.
+There is deliberately no auto-account creation or linking by email. Google
+provider activation and signed upstream responses require live acceptance.
+
+## Quality gates
+
+```bash
+npm run build
+npm test
+npm audit --omit=dev
+# Optional browser suite after installing Playwright Chromium:
+npx playwright-core install chromium
+npm run test:browser
+```
+
+See [architecture decision](docs/adr/0001-service-boundaries.md),
+[project state](PROJECT_STATE.md), [security gates](docs/SECURITY.md).

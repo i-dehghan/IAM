@@ -1,0 +1,25 @@
+{
+  "name": "iam-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "workspaces": [
+    "apps/api",
+    "apps/console"
+  ],
+  "scripts": {
+    "build": "npm run build -w @iam/console && npm run build -w @iam/api",
+    "test": "npm run test -w @iam/api",
+    "start": "npm run start -w @iam/api",
+    "setup": "npm run setup -w @iam/api",
+    "worker": "npm run worker -w @iam/api",
+    "test:browser": "node scripts/browser-acceptance.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3"
+  }
+}

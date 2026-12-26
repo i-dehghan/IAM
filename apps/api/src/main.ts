@@ -1,0 +1,129 @@
+import "reflect-metadata";
+import {
+  Module,
+  Controller,
+  Get,
+  Res,
+  Req,
+  HttpException,
+  Catch,
+  ExceptionFilter,
+  ArgumentsHost,
+} from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import express from "express";
+import helmet from "helmet";
+import { resolve } from "node:path";
+import type { Request, Response } from "express";
+import { Database } from "./platform/db.js";
+import { OidcService } from "./protocol/service.js";
+import { PersistenceModule } from "./platform/module.js";
+import { ProtocolModule } from "./protocol/module.js";
+import { DirectoryModule } from "./directory/module.js";
+import { FederationModule } from "./federation/module.js";
+import { config, root } from "./platform/config.js";
+const consoleDir = resolve(root, "apps/console/dist");
+@Controller()
+class ShellController {
+  constructor(private db: Database) {}
+  @Get("health/live") live() {
+    return { status: "ok" };
+  }
+  @Get("health/ready") async ready() {
+    await this.db.query("SELECT 1");
+    return { status: "ready" };
+  }
+  @Get([
+    "",
+    "console",
+    "console/callback",
+    "interaction/:uid",
+    "client-a",
+    "client-a/callback",
+    "client-b",
+    "client-b/callback",
+  ])
+  shell(@Req() req: Request, @Res() res: Response) {
+    res.setHeader("Cache-Control", "no-store");
+    res.sendFile(resolve(consoleDir, "index.html"));
+  }
+}
+@Module({
+  imports: [
+    PersistenceModule,
+    ProtocolModule,
+    DirectoryModule,
+    FederationModule,
+  ],
+  controllers: [ShellController],
+})
+export class AppModule {}
+@Catch()
+class SafeErrors implements ExceptionFilter {
+  catch(error: unknown, host: ArgumentsHost) {
+    const r = host.switchToHttp().getResponse<Response>();
+    if (r.headersSent) return;
+    if (error instanceof HttpException) {
+      r.status(error.getStatus()).json(error.getResponse());
+      return;
+    }
+    const code = (error as any)?.code;
+    if (code === "23505" || code === "23503") {
+      r.status(409).json({ message: "Duplicate or invalid reference" });
+      return;
+    }
+    r.status(500).json({ message: "Internal service error" });
+  }
+}
+export async function createApp() {
+  const app = await NestFactory.create(AppModule, {
+    bodyParser: false,
+    logger: ["error", "warn"],
+  });
+  const db = app.get(Database);
+  await db.migrate();
+  const server = app.getHttpAdapter().getInstance() as express.Express;
+  server.disable("x-powered-by");
+  if (config.production) server.set("trust proxy", 1);
+  // OIDC handles its own URL-encoded bodies, redirects and protocol responses.
+  server.use("/oidc", app.get(OidcService).provider.callback());
+  server.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", "data:"],
+          connectSrc: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      strictTransportSecurity: config.production,
+    }),
+  );
+  server.use(express.json({ limit: "32kb" }));
+  server.use(
+    "/assets",
+    express.static(resolve(consoleDir, "assets"), {
+      immutable: true,
+      maxAge: "1y",
+    }),
+  );
+  server.use((req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
+  app.useGlobalFilters(new SafeErrors());
+  app.enableShutdownHooks();
+  await app.init();
+  return app;
+}
+if (
+  process.argv[1] &&
+  import.meta.url === new URL("file://" + process.argv[1]).href
+) {
+  const app = await createApp();
+  await app.listen(config.port, config.production ? "0.0.0.0" : "127.0.0.1");
+  console.log("IAM ready: " + config.origin);
+}

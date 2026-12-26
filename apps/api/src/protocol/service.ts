@@ -1,0 +1,162 @@
+import { Injectable } from "@nestjs/common";
+import Provider, {
+  errors,
+  type AdapterPayload,
+  type Configuration,
+} from "oidc-provider";
+import { Database } from "../platform/db.js";
+import { IdentityService } from "../identity/service.js";
+import { config, readSecrets } from "../platform/config.js";
+const consoleClient: import("oidc-provider").ClientMetadata = {
+  client_id: "iam-console",
+  client_name: "IAM Console",
+  redirect_uris: [config.origin + "/console/callback"],
+  post_logout_redirect_uris: [config.origin + "/console"],
+  response_types: ["code"],
+  grant_types: ["authorization_code", "refresh_token"],
+  token_endpoint_auth_method: "none",
+};
+@Injectable()
+export class OidcService {
+  readonly provider: Provider;
+  constructor(
+    private db: Database,
+    identities: IdentityService,
+  ) {
+    const adapter = (model: string) => ({
+      upsert: async (
+        id: string,
+        payload: AdapterPayload,
+        expiresIn?: number,
+      ) => {
+        if (model === "Client")
+          throw new Error("Client registration belongs to IAM administration");
+        await db.query(
+          "INSERT INTO oidc_records(model,id,payload,expires_at) VALUES($1,$2,$3,CASE WHEN $4::integer IS NULL THEN NULL ELSE now()+$4*interval '1 second' END) ON CONFLICT(model,id) DO UPDATE SET payload=excluded.payload,expires_at=excluded.expires_at",
+          [model, id, JSON.stringify(payload), expiresIn ?? null],
+        );
+      },
+      find: async (id: string) => {
+        if (model === "Client") {
+          const [a] = await db.query(
+            "SELECT a.* FROM applications a JOIN organizations o ON o.id=a.organization_id WHERE a.id=$1 AND a.enabled AND o.enabled",
+            [id],
+          );
+          return a
+            ? {
+                client_id: a.id,
+                client_name: a.name,
+                redirect_uris: a.redirect_uris,
+                post_logout_redirect_uris: a.logout_uris,
+                response_types: ["code"],
+                grant_types: ["authorization_code", "refresh_token"],
+                token_endpoint_auth_method: "none",
+              }
+            : undefined;
+        }
+        return (
+          await db.query(
+            "SELECT payload FROM oidc_records WHERE model=$1 AND id=$2 AND (expires_at IS NULL OR expires_at>now())",
+            [model, id],
+          )
+        )[0]?.payload;
+      },
+      findByUid: async (uid: string) =>
+        (
+          await db.query(
+            "SELECT payload FROM oidc_records WHERE model=$1 AND payload->>'uid'=$2 AND (expires_at IS NULL OR expires_at>now())",
+            [model, uid],
+          )
+        )[0]?.payload,
+      findByUserCode: async (code: string) =>
+        (
+          await db.query(
+            "SELECT payload FROM oidc_records WHERE model=$1 AND payload->>'userCode'=$2 AND (expires_at IS NULL OR expires_at>now())",
+            [model, code],
+          )
+        )[0]?.payload,
+      consume: async (id: string) => {
+        const rows = await db.query(
+          "UPDATE oidc_records SET payload=jsonb_set(payload,'{consumed}',to_jsonb(floor(extract(epoch FROM now()))::integer)) WHERE model=$1 AND id=$2 AND NOT(payload ? 'consumed') AND (expires_at IS NULL OR expires_at>now()) RETURNING id",
+          [model, id],
+        );
+        if (!rows.length)
+          throw new errors.InvalidGrant("Grant source already consumed");
+      },
+      destroy: async (id: string) => {
+        await db.query("DELETE FROM oidc_records WHERE model=$1 AND id=$2", [
+          model,
+          id,
+        ]);
+      },
+      revokeByGrantId: async (grantId: string) => {
+        await db.query(
+          "DELETE FROM oidc_records WHERE model=$1 AND payload->>'grantId'=$2",
+          [model, grantId],
+        );
+      },
+    });
+    const s = readSecrets();
+    const options: Configuration = {
+      adapter,
+      clients: [consoleClient],
+      jwks: s.jwks as any,
+      cookies: {
+        keys: s.cookies,
+        short: { httpOnly: true, sameSite: "lax", secure: config.production },
+        long: { httpOnly: true, sameSite: "lax", secure: config.production },
+      },
+      features: {
+        devInteractions: { enabled: false },
+        revocation: { enabled: true },
+        rpInitiatedLogout: { enabled: true },
+      },
+      pkce: { required: () => true },
+      responseTypes: ["code"],
+      clientBasedCORS: (_ctx, origin, client) =>
+        (client.redirectUris ?? []).some((uri) => new URL(uri).origin === origin),
+      scopes: ["openid", "profile", "email", "offline_access"],
+      claims: { openid: ["sub"], profile: ["name"], email: ["email"] },
+      ttl: {
+        AccessToken: 300,
+        AuthorizationCode: 60,
+        IdToken: 300,
+        RefreshToken: 3600,
+        Session: 28800,
+        Interaction: 600,
+        Grant: 28800,
+      },
+      rotateRefreshToken: true,
+      issueRefreshToken: async (_ctx, client, code) =>
+        client.grantTypeAllowed("refresh_token") &&
+        code.scopes.has("offline_access"),
+      interactions: {
+        url: (_ctx, interaction) => "/interaction/" + interaction.uid,
+      },
+      findAccount: async (ctx, id) => {
+        const client = ctx.oidc.client?.clientId;
+        if (client && !(await identities.allowed(id, client))) return undefined;
+        const user = await identities.user(id);
+        if (!user) return undefined;
+        return {
+          accountId: id,
+          claims: async () => ({ sub: id, name: user.name, email: user.email }),
+        };
+      },
+    };
+    this.provider = new Provider(config.origin + "/oidc", options);
+    // Trust only a correctly configured TLS reverse proxy in production.
+    this.provider.proxy = config.production;
+  }
+  async principal(token: string) {
+    const value = await this.provider.AccessToken.find(token);
+    if (!value || value.isExpired || !value.accountId || !value.clientId)
+      return;
+    return {
+      id: value.accountId,
+      client: value.clientId,
+      grantId: value.grantId,
+      sessionUid: value.sessionUid,
+    };
+  }
+}

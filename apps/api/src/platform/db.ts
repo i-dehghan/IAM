@@ -1,0 +1,92 @@
+import { Injectable, OnModuleDestroy } from "@nestjs/common";
+import { PGlite } from "@electric-sql/pglite";
+import { Pool } from "pg";
+import { mkdirSync } from "node:fs";
+import { config } from "./config.js";
+export interface Sql {
+  query<T extends Record<string, any> = Record<string, any>>(
+    sql: string,
+    params?: any[],
+  ): Promise<T[]>;
+}
+const migration = `
+CREATE TABLE IF NOT EXISTS organizations (id uuid PRIMARY KEY, slug text UNIQUE NOT NULL, name text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS identities (id uuid PRIMARY KEY, email text UNIQUE NOT NULL, mobile text UNIQUE, name text NOT NULL, password_hash text NOT NULL, enabled boolean NOT NULL DEFAULT true, platform_admin boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE identities ADD COLUMN IF NOT EXISTS username text;
+CREATE UNIQUE INDEX IF NOT EXISTS identities_username_idx ON identities(username) WHERE username IS NOT NULL;
+CREATE TABLE IF NOT EXISTS external_identities (issuer text NOT NULL, subject text NOT NULL, identity_id uuid NOT NULL REFERENCES identities(id), PRIMARY KEY(issuer,subject), UNIQUE(issuer,identity_id));
+CREATE TABLE IF NOT EXISTS federation_transactions (state text PRIMARY KEY, interaction_id text NOT NULL, verifier text NOT NULL, nonce text NOT NULL, expires_at timestamptz NOT NULL, linked_identity uuid REFERENCES identities(id), verified boolean NOT NULL DEFAULT false);
+CREATE TABLE IF NOT EXISTS sandbox_messages (id uuid PRIMARY KEY, interaction_id text NOT NULL, recipient text NOT NULL, ciphertext text NOT NULL, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS memberships (organization_id uuid REFERENCES organizations(id), identity_id uuid REFERENCES identities(id), org_admin boolean NOT NULL DEFAULT false, enabled boolean NOT NULL DEFAULT true, PRIMARY KEY(organization_id,identity_id));
+CREATE TABLE IF NOT EXISTS applications (id text PRIMARY KEY, organization_id uuid NOT NULL REFERENCES organizations(id), name text NOT NULL, redirect_uris jsonb NOT NULL, logout_uris jsonb NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS roles (id uuid PRIMARY KEY, application_id text REFERENCES applications(id), name text NOT NULL, UNIQUE(application_id,name), UNIQUE(id,application_id));
+CREATE TABLE IF NOT EXISTS permissions (application_id text REFERENCES applications(id), code text NOT NULL, PRIMARY KEY(application_id,code));
+CREATE TABLE IF NOT EXISTS role_permissions (role_id uuid, application_id text, code text, PRIMARY KEY(role_id,code), FOREIGN KEY(role_id,application_id) REFERENCES roles(id,application_id), FOREIGN KEY(application_id,code) REFERENCES permissions(application_id,code));
+CREATE TABLE IF NOT EXISTS assignments (identity_id uuid REFERENCES identities(id), role_id uuid REFERENCES roles(id), PRIMARY KEY(identity_id,role_id));
+CREATE TABLE IF NOT EXISTS oidc_records (model text NOT NULL, id text NOT NULL, payload jsonb NOT NULL, expires_at timestamptz, PRIMARY KEY(model,id));
+CREATE INDEX IF NOT EXISTS oidc_grant_idx ON oidc_records ((payload->>'grantId'));
+CREATE INDEX IF NOT EXISTS oidc_uid_idx ON oidc_records ((payload->>'uid'));
+CREATE INDEX IF NOT EXISTS oidc_account_idx ON oidc_records ((payload->>'accountId'));
+CREATE TABLE IF NOT EXISTS auth_limits (bucket text PRIMARY KEY, count integer NOT NULL, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS otp_challenges (interaction_id text PRIMARY KEY, identity_id uuid NOT NULL REFERENCES identities(id), digest text NOT NULL, attempts integer NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL, used boolean NOT NULL DEFAULT false);
+CREATE TABLE IF NOT EXISTS otp_delivery (id uuid PRIMARY KEY, interaction_id text NOT NULL, challenge_digest text NOT NULL, recipient text NOT NULL, ciphertext text, expires_at timestamptz NOT NULL, state text NOT NULL CHECK(state IN ('pending','sending','sent','failed','unknown','expired')), created_at timestamptz NOT NULL DEFAULT now(), claimed_at timestamptz);
+CREATE INDEX IF NOT EXISTS otp_delivery_pending_idx ON otp_delivery(state,created_at);
+CREATE TABLE IF NOT EXISTS audit_events (id uuid PRIMARY KEY, organization_id uuid REFERENCES organizations(id), actor_id uuid, action text NOT NULL, subject text, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS audit_org_time_idx ON audit_events(organization_id,created_at DESC);
+`;
+@Injectable()
+export class Database implements Sql, OnModuleDestroy {
+  private pool?: Pool;
+  private local?: PGlite;
+  constructor() {
+    if (config.databaseUrl)
+      this.pool = new Pool({ connectionString: config.databaseUrl, max: 10 });
+    else {
+      mkdirSync(config.dataDir, { recursive: true });
+      this.local = new PGlite(
+        process.env.IAM_TEST_DB === "memory"
+          ? "memory://"
+          : config.dataDir + "/pg",
+      );
+    }
+  }
+  async migrate() {
+    if (this.pool) {
+      await this.pool.query(migration);
+    } else await this.local!.exec(migration);
+  }
+  async query<T extends Record<string, any>>(
+    sql: string,
+    params: any[] = [],
+  ): Promise<T[]> {
+    if (this.pool) return (await this.pool.query<T>(sql, params)).rows;
+    return (await this.local!.query<T>(sql, params)).rows;
+  }
+  async tx<T>(fn: (q: Sql) => Promise<T>): Promise<T> {
+    if (this.pool) {
+      const c = await this.pool.connect();
+      try {
+        await c.query("BEGIN");
+        const result = await fn({
+          query: async (sql, params) => (await c.query(sql, params)).rows,
+        });
+        await c.query("COMMIT");
+        return result;
+      } catch (e) {
+        await c.query("ROLLBACK");
+        throw e;
+      } finally {
+        c.release();
+      }
+    }
+    return this.local!.transaction((t) =>
+      fn({
+        query: async (sql, params) => (await t.query(sql, params)).rows as any,
+      }),
+    );
+  }
+  async onModuleDestroy() {
+    await this.pool?.end();
+    await this.local?.close();
+  }
+}

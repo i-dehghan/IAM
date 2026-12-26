@@ -1,0 +1,154 @@
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+import { randomUUID, randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+const temp = mkdtempSync(join(tmpdir(), "iam-browser-"));
+process.env.IAM_SECRETS_FILE = join(temp, "secrets.json");
+process.env.IAM_TEST_DB = "memory";
+delete process.env.DATABASE_URL;
+process.env.OTP_MODE = "sandbox";
+process.env.PUBLIC_ORIGIN = "http://127.0.0.1:18081";
+const { provisionSecrets, config } =
+  await import("../apps/api/dist/platform/config.js");
+provisionSecrets();
+const { createApp } = await import("../apps/api/dist/main.js");
+const { Database } = await import("../apps/api/dist/platform/db.js");
+const { hashPassword } = await import("../apps/api/dist/identity/service.js");
+const app = await createApp();
+await app.listen(18081, "127.0.0.1");
+const db = app.get(Database),
+  id = randomUUID(),
+  org = randomUUID(),
+  pass = randomBytes(20).toString("base64url");
+await db.query("INSERT INTO organizations(id,slug,name) VALUES($1,$2,$3)", [
+  org,
+  "acme",
+  "شرکت آزمایشی",
+]);
+await db.query(
+  "INSERT INTO identities(id,email,username,name,password_hash,platform_admin) VALUES($1,$2,$3,$4,$5,true)",
+  [id, "admin@example.test", "admin", "مدیر سامانه", await hashPassword(pass)],
+);
+await db.query(
+  "INSERT INTO memberships(organization_id,identity_id,org_admin) VALUES($1,$2,true)",
+  [org, id],
+);
+const member = randomUUID();
+await db.query(
+  "INSERT INTO identities(id,email,username,name,mobile,password_hash) VALUES($1,$2,$3,$4,$5,$6)",
+  [
+    member,
+    "member@example.test",
+    "member",
+    "کاربر آزمایشی",
+    "+989000000001",
+    await hashPassword(pass),
+  ],
+);
+await db.query(
+  "INSERT INTO memberships(organization_id,identity_id) VALUES($1,$2)",
+  [org, member],
+);
+for (const client of ["client-a", "client-b"])
+  await db.query(
+    "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris) VALUES($1,$2,$3,$4,$5)",
+    [
+      client,
+      org,
+      client,
+      JSON.stringify([config.origin + "/" + client + "/callback"]),
+      JSON.stringify([config.origin + "/" + client]),
+    ],
+  );
+const out = resolve(process.env.IAM_BROWSER_ARTIFACTS ?? "browser-artifacts");
+mkdirSync(out, { recursive: true });
+let browser;
+try {
+  browser = await chromium.launch({
+    executablePath: process.env.IAM_BROWSER_EXECUTABLE || undefined,
+    headless: true,
+    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+  });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 940 },
+  });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => console.error("page error:", e.message));
+  await page.goto(config.origin + "/console");
+  await page.getByRole("button", { name: "ورود یکپارچه" }).click();
+  await page.getByLabel("نام کاربری، ایمیل یا شماره موبایل").fill("admin");
+  await page.getByLabel("رمز عبور", { exact: true }).fill(pass);
+  await page.screenshot({ path: join(out, "login.png"), fullPage: true });
+  await page.getByRole("button", { name: "ورود", exact: true }).click();
+  await page.getByRole("button", { name: "تأیید و ادامه" }).click();
+  await page
+    .getByRole("heading", { name: "مدیریت متمرکز هویت و دسترسی" })
+    .waitFor();
+  await page
+    .getByRole("option", { name: "شرکت آزمایشی" })
+    .waitFor({ state: "attached" });
+  await page.screenshot({ path: join(out, "dashboard.png"), fullPage: true });
+  await page.getByRole("button", { name: "صندوق پیامک آزمایشی" }).click();
+  await page
+    .getByRole("heading", { name: "صندوق پیامک محیط غیرتولیدی" })
+    .waitFor();
+  const memberContext = await browser.newContext({
+    viewport: { width: 400, height: 850 },
+  });
+  const memberPage = await memberContext.newPage();
+  await memberPage.goto(config.origin + "/client-a");
+  await memberPage.getByRole("button", { name: "ورود یکپارچه" }).click();
+  await memberPage.getByRole("button", { name: "ورود با پیامک" }).click();
+  await memberPage
+    .getByLabel("شماره موبایل", { exact: true })
+    .fill("09000000001");
+  await memberPage.getByRole("button", { name: "ارسال کد" }).click();
+  await memberPage.getByLabel("کد تأیید شش‌رقمی").waitFor();
+  assert.equal(
+    await memberPage.getByLabel("کد تأیید شش‌رقمی").inputValue(),
+    "",
+  );
+  await page.getByRole("button", { name: "به‌روزرسانی" }).click();
+  await page.getByText("+989000000001", { exact: true }).waitFor();
+  const testCode = await page
+    .locator("tbody tr")
+    .first()
+    .locator("td")
+    .nth(1)
+    .textContent();
+  assert.match(testCode, /^\d{6}$/);
+  await memberPage.getByLabel("کد تأیید شش‌رقمی").fill(testCode);
+  await memberPage.getByRole("button", { name: "ورود", exact: true }).click();
+  await memberPage.getByRole("button", { name: "تأیید و ادامه" }).click();
+  await memberPage
+    .getByRole("heading", { name: "ورود یکپارچه موفق بود" })
+    .waitFor();
+  await memberContext.close();
+  // Do not save an active OTP to browser artifacts.
+
+  await page.getByRole("button", { name: "کاربران", exact: true }).click();
+  await page.getByRole("heading", { name: "مدیریت عضویت کاربران" }).waitFor();
+  await page.screenshot({ path: join(out, "users.png"), fullPage: true });
+  await page.goto(config.origin + "/client-a");
+  await page.getByRole("button", { name: "ورود یکپارچه" }).click();
+  await page.getByRole("button", { name: "تأیید و ادامه" }).click();
+  await page.getByRole("heading", { name: "ورود یکپارچه موفق بود" }).waitFor();
+  await page.goto(config.origin + "/client-b");
+  await page.getByRole("button", { name: "ورود یکپارچه" }).click();
+  await page.getByRole("button", { name: "تأیید و ادامه" }).click();
+  await page.getByRole("heading", { name: "ورود یکپارچه موفق بود" }).waitFor();
+  assert.equal(await page.getByLabel("رمز عبور", { exact: true }).count(), 0);
+  await page.screenshot({
+    path: join(out, "client-b-sso.png"),
+    fullPage: true,
+  });
+  console.log(
+    "Browser acceptance passed: admin login, user navigation, sandbox inbox, SSO across two distinct clients.",
+  );
+} finally {
+  await browser?.close();
+  await app.close();
+  rmSync(temp, { recursive: true, force: true });
+}
