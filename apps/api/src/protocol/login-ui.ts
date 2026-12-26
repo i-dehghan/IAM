@@ -50,7 +50,7 @@ export class LoginUiPolicy {
       );
   }
   async originForClient(clientId: string): Promise<string> {
-    if (clientId === "iam-console") return config.origin;
+    if (["iam-console", "iam-account"].includes(clientId)) return config.origin;
     const [row] = await this.db.query(
       "SELECT a.login_ui_origin FROM applications a JOIN organizations o ON o.id=a.organization_id WHERE a.id=$1 AND a.enabled AND o.enabled",
       [clientId],
@@ -76,7 +76,7 @@ export class LoginUiPolicy {
   cors() {
     return async (req: Request, res: Response, next: NextFunction) => {
       const m = req.path.match(
-        /^\/interaction\/([A-Za-z0-9_-]+)\/api\/v1\/(details|password|otp\/request|otp\/verify|google|consent|cancel)$/,
+        /^\/interaction\/([A-Za-z0-9_-]+)\/api\/v1\/(details|password|otp\/request|otp\/verify|google|consent|cancel|mfa\/verify)$/,
       );
       if (!m) return next();
       const origin = req.get("origin");

@@ -101,7 +101,16 @@ export class OidcService {
     const s = readSecrets();
     const options: Configuration = {
       adapter,
-      clients: [consoleClient],
+      clients: [
+        consoleClient,
+        {
+          ...consoleClient,
+          client_id: "iam-account",
+          client_name: "IAM Account",
+          redirect_uris: [config.origin + "/account/callback"],
+          post_logout_redirect_uris: [config.origin + "/account"],
+        },
+      ],
       jwks: s.jwks as any,
       cookies: {
         keys: s.cookies,
@@ -120,7 +129,11 @@ export class OidcService {
           (uri) => new URL(uri).origin === origin,
         ),
       scopes: ["openid", "profile", "email", "offline_access"],
-      claims: { openid: ["sub"], profile: ["name"], email: ["email"] },
+      claims: {
+        openid: ["sub"],
+        profile: ["name"],
+        email: ["email", "email_verified"],
+      },
       ttl: {
         AccessToken: 300,
         AuthorizationCode: 60,
@@ -149,7 +162,12 @@ export class OidcService {
         if (!user) return undefined;
         return {
           accountId: id,
-          claims: async () => ({ sub: id, name: user.name, email: user.email }),
+          claims: async () => ({
+            sub: id,
+            name: user.name,
+            email: user.email,
+            email_verified: !!user.email_verified_at,
+          }),
         };
       },
     };

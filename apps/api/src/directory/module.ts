@@ -10,6 +10,7 @@ import {
 @Module({
   imports: [PersistenceModule, IdentityModule, ProtocolModule],
   providers: [DirectoryService, TokenGuard],
+  exports: [TokenGuard],
   controllers: [ManagementController],
 })
 export class DirectoryModule {}

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — account lifecycle and MFA
+- One-use organization invitation, user-selected password and verified email recovery.
+- Password reset revokes sessions and unfinished login challenges; MFA remains enabled.
+- TOTP enrollment, second-factor checks after all three primary methods, atomic
+  consumption and one-time recovery codes, personal account security portal.
+- Turnstile adapter and optional widget, hostname/action and replay checks.
+- Isolated sandbox email inbox and versioned API/OpenAPI updates.
+
+
 ## 0.2.0 — Bring-your-own login UI
 
 - Versioned interaction API, OpenAPI and discovery, independent UI sample.

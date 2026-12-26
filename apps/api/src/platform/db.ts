@@ -13,6 +13,8 @@ const migration = `
 CREATE TABLE IF NOT EXISTS organizations (id uuid PRIMARY KEY, slug text UNIQUE NOT NULL, name text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS identities (id uuid PRIMARY KEY, email text UNIQUE NOT NULL, mobile text UNIQUE, name text NOT NULL, password_hash text NOT NULL, enabled boolean NOT NULL DEFAULT true, platform_admin boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE identities ADD COLUMN IF NOT EXISTS username text;
+ALTER TABLE identities ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
+ALTER TABLE identities ADD COLUMN IF NOT EXISTS credential_changed_at timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS identities_username_idx ON identities(username) WHERE username IS NOT NULL;
 CREATE TABLE IF NOT EXISTS external_identities (issuer text NOT NULL, subject text NOT NULL, identity_id uuid NOT NULL REFERENCES identities(id), PRIMARY KEY(issuer,subject), UNIQUE(issuer,identity_id));
 CREATE TABLE IF NOT EXISTS federation_transactions (state text PRIMARY KEY, interaction_id text NOT NULL, verifier text NOT NULL, nonce text NOT NULL, expires_at timestamptz NOT NULL, linked_identity uuid REFERENCES identities(id), verified boolean NOT NULL DEFAULT false);
@@ -28,10 +30,19 @@ CREATE TABLE IF NOT EXISTS oidc_records (model text NOT NULL, id text NOT NULL, 
 CREATE INDEX IF NOT EXISTS oidc_grant_idx ON oidc_records ((payload->>'grantId'));
 CREATE INDEX IF NOT EXISTS oidc_uid_idx ON oidc_records ((payload->>'uid'));
 CREATE INDEX IF NOT EXISTS oidc_account_idx ON oidc_records ((payload->>'accountId'));
+CREATE TABLE IF NOT EXISTS captcha_consumptions (digest text PRIMARY KEY,expires_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS auth_limits (bucket text PRIMARY KEY, count integer NOT NULL, expires_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS otp_challenges (interaction_id text PRIMARY KEY, identity_id uuid NOT NULL REFERENCES identities(id), digest text NOT NULL, attempts integer NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL, used boolean NOT NULL DEFAULT false);
 CREATE TABLE IF NOT EXISTS otp_delivery (id uuid PRIMARY KEY, interaction_id text NOT NULL, challenge_digest text NOT NULL, recipient text NOT NULL, ciphertext text, expires_at timestamptz NOT NULL, state text NOT NULL CHECK(state IN ('pending','sending','sent','failed','unknown','expired')), created_at timestamptz NOT NULL DEFAULT now(), claimed_at timestamptz);
 CREATE INDEX IF NOT EXISTS otp_delivery_pending_idx ON otp_delivery(state,created_at);
+CREATE TABLE IF NOT EXISTS mfa_credentials (identity_id uuid PRIMARY KEY REFERENCES identities(id),ciphertext text NOT NULL,last_counter bigint NOT NULL,enabled_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS mfa_enrollments (identity_id uuid PRIMARY KEY REFERENCES identities(id),ciphertext text NOT NULL,expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS mfa_recovery_codes (identity_id uuid REFERENCES identities(id),digest text NOT NULL,used_at timestamptz,PRIMARY KEY(identity_id,digest));
+CREATE TABLE IF NOT EXISTS mfa_pending_login (interaction_id text PRIMARY KEY,identity_id uuid NOT NULL REFERENCES identities(id),client_id text NOT NULL,primary_amr text NOT NULL,expires_at timestamptz NOT NULL,used boolean NOT NULL DEFAULT false);
+CREATE TABLE IF NOT EXISTS account_actions (id uuid PRIMARY KEY,digest text UNIQUE NOT NULL,kind text NOT NULL CHECK(kind IN ('invite','reset')),email text NOT NULL,organization_id uuid REFERENCES organizations(id),identity_id uuid REFERENCES identities(id),created_by uuid REFERENCES identities(id),expires_at timestamptz NOT NULL,used_at timestamptz,created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS account_actions_target_idx ON account_actions(kind,email,organization_id,expires_at);
+CREATE TABLE IF NOT EXISTS account_notices (id uuid PRIMARY KEY,action_id uuid NOT NULL REFERENCES account_actions(id),recipient text NOT NULL,kind text NOT NULL,ciphertext text,expires_at timestamptz NOT NULL,state text NOT NULL CHECK(state IN ('sandbox','pending','sending','sent','failed','unknown','expired')),created_at timestamptz NOT NULL DEFAULT now(),claimed_at timestamptz);
+CREATE INDEX IF NOT EXISTS account_notices_dispatch_idx ON account_notices(state,created_at);
 CREATE TABLE IF NOT EXISTS audit_events (id uuid PRIMARY KEY, organization_id uuid REFERENCES organizations(id), actor_id uuid, action text NOT NULL, subject text, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS audit_org_time_idx ON audit_events(organization_id,created_at DESC);
 `;

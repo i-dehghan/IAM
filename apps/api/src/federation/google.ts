@@ -1,5 +1,6 @@
 import {
   Controller,
+  Body,
   Post,
   Get,
   Req,
@@ -16,6 +17,8 @@ import { config } from "../platform/config.js";
 import { Database } from "../platform/db.js";
 import { OidcService } from "../protocol/service.js";
 import { IdentityService, audit } from "../identity/service.js";
+import { CaptchaService } from "../security/captcha.js";
+import { MfaService } from "../identity/mfa.js";
 import { LoginUiPolicy } from "../protocol/login-ui.js";
 const issuer = "https://accounts.google.com";
 const callback = config.origin + "/federation/google/callback";
@@ -103,6 +106,8 @@ export class GoogleController {
     private identities: IdentityService,
     private db: Database,
     private loginUi: LoginUiPolicy,
+    private mfa: MfaService,
+    private captcha: CaptchaService,
   ) {}
   private async interaction(uid: string, req: Request, res: Response) {
     try {
@@ -116,11 +121,17 @@ export class GoogleController {
   @Post(["interaction/:uid/google", "interaction/:uid/api/v1/google"])
   async begin(
     @Param("uid") uid: string,
+    @Body() body: { captchaToken?: string },
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const i = await this.interaction(uid, req, res);
     await this.loginUi.assertRequestOrigin(req, String(i.params.client_id));
+    await this.captcha.verify(
+      typeof body?.captchaToken === "string" ? body.captchaToken : undefined,
+      req.get("origin") ?? config.origin,
+      "iam_login",
+    );
     const x = await this.google.begin(uid);
     res.cookie("iam_google_state", x.state, {
       httpOnly: true,
@@ -175,6 +186,18 @@ export class GoogleController {
     if (!(await this.identities.allowed(id, String(i.params.client_id))))
       throw new ForbiddenException();
     await audit(this.db, "login.google", id, null, String(i.params.client_id));
+    if (
+      await this.mfa.prepare(uid, id, String(i.params.client_id), "federated")
+    ) {
+      res.redirect(
+        303,
+        (await this.loginUi.originForClient(String(i.params.client_id))) +
+          "/interaction/" +
+          uid,
+      );
+      return;
+    }
+
     await this.provider.provider.interactionFinished(
       req,
       res,

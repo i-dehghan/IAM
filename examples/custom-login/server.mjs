@@ -10,7 +10,7 @@ export function createRenderer(issuerOrigin = "http://localhost:8080") {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Security-Policy",
-      `default-src 'self'; connect-src 'self' ${origin}; frame-ancestors 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'`,
+      `default-src 'self'; connect-src 'self' ${origin}; frame-ancestors 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; base-uri 'none'; form-action 'none'`,
     );
     const path = new URL(req.url, "http://localhost").pathname;
     if (req.method !== "GET") {

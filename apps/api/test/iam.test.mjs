@@ -1,3 +1,4 @@
+import * as OTPAuth from "otpauth";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
@@ -18,6 +19,8 @@ else {
 }
 process.env.IAM_TEST_DB = "memory";
 process.env.OTP_MODE = "sandbox";
+process.env.EMAIL_MODE = "sandbox";
+process.env.CAPTCHA_MODE = "disabled";
 process.env.PUBLIC_ORIGIN = "http://127.0.0.1:18080";
 process.env.IAM_TRUSTED_LOGIN_UI_ORIGINS = "http://127.0.0.1:18082";
 const { provisionSecrets, config } = await import("../dist/platform/config.js");
@@ -145,10 +148,20 @@ const auth = (client, challenge, state, redirect) =>
     state,
     nonce: randomBytes(12).toString("hex"),
   });
-async function login(browser, client, identifier = "member", password = pass) {
+async function login(
+  browser,
+  client,
+  identifier = "member",
+  password = pass,
+  mfaCode,
+) {
   const callback =
     config.origin +
-    (client === "iam-console" ? "/console" : "/" + client) +
+    (client === "iam-console"
+      ? "/console"
+      : client === "iam-account"
+        ? "/account"
+        : "/" + client) +
     "/callback";
   const verifier = randomBytes(32).toString("base64url"),
     challenge = createHash("sha256").update(verifier).digest("base64url"),
@@ -198,12 +211,21 @@ async function login(browser, client, identifier = "member", password = pass) {
           : await browser.json(u.pathname + "/consent", { accept: true });
       if (d.prompt === "login") prompted = true;
       assert.equal(ar.status, 201, JSON.stringify(result));
-      r = await browser.request(result.redirect);
+      if (result.mfaRequired) {
+        assert.equal(result.redirect, undefined);
+        assert.ok(mfaCode, "MFA must be completed");
+        const [mr, mfa] = await browser.json(
+          u.pathname + "/api/v1/mfa/verify",
+          { code: mfaCode },
+        );
+        assert.equal(mr.status, 201, JSON.stringify(mfa));
+        r = await browser.request(mfa.redirect);
+      } else r = await browser.request(result.redirect);
     } else r = await browser.request(u.href);
   }
   throw Error("Too many redirects");
 }
-test("OIDC discovery, manual password, PKCE replay, SSO, tenant and client-scoped permissions, management ACL, sandbox OTP", async () => {
+test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCHA", async () => {
   try {
     const openid = await fetch(
       config.origin + "/oidc/.well-known/openid-configuration",
@@ -360,6 +382,215 @@ test("OIDC discovery, manual password, PKCE replay, SSO, tenant and client-scope
     const contract = await fetch(config.origin + "/api/v1/auth/openapi.json");
     assert.equal(contract.status, 200);
     assert.equal((await contract.json()).openapi, "3.1.0");
+
+    // Lifecycle: only approved organization administrators may invite; raw links
+    // are confined to the isolated platform administrator email inbox.
+    const inviteEmail = "invited@example.test",
+      newPass = randomBytes(20).toString("base64url");
+    const [noInvite] = await consoleBrowser.json(
+      "/api/v1/organizations/" + org2 + "/invitations",
+      { email: inviteEmail },
+      management.tokens.access_token,
+    );
+    assert.equal(noInvite.status, 403);
+    const [invite, inv] = await consoleBrowser.json(
+      "/api/v1/organizations/" + org + "/invitations",
+      { email: inviteEmail },
+      management.tokens.access_token,
+    );
+    assert.equal(invite.status, 201);
+    assert.equal(inv.token, undefined);
+    const [mailDenied] = await consoleBrowser.json(
+      "/api/v1/sandbox/account-messages",
+      undefined,
+      management.tokens.access_token,
+    );
+    assert.equal(mailDenied.status, 403);
+    const [mailResponse, mails] = await adminBrowser.json(
+      "/api/v1/sandbox/account-messages",
+      undefined,
+      administrator.tokens.access_token,
+    );
+    assert.equal(mailResponse.status, 200);
+    const link = mails.find(
+      (m) => m.recipient === inviteEmail && m.kind === "invite",
+    ).link;
+    const invitationToken = new URL(link).hash.slice(1);
+    const invitedBrowser = new Browser();
+    const [accepted] = await invitedBrowser.json(
+      "/api/v1/account/invite/accept",
+      { token: invitationToken, name: "Invited User", password: newPass },
+    );
+    assert.equal(accepted.status, 201);
+    const [replayInvite] = await invitedBrowser.json(
+      "/api/v1/account/invite/accept",
+      { token: invitationToken, name: "Replay", password: newPass },
+    );
+    assert.equal(replayInvite.status, 400);
+    const invited = await login(
+      invitedBrowser,
+      "iam-account",
+      inviteEmail,
+      newPass,
+    );
+    const accountToken = invited.tokens.access_token;
+    const [enroll, enrollment] = await invitedBrowser.json(
+      "/api/v1/account/mfa/enroll",
+      { password: newPass },
+      accountToken,
+    );
+    assert.equal(enroll.status, 201);
+    const totp = new OTPAuth.TOTP({
+      secret: OTPAuth.Secret.fromBase32(enrollment.secret),
+      period: 30,
+      digits: 6,
+      algorithm: "SHA1",
+    });
+    const [confirm, confirmed] = await invitedBrowser.json(
+      "/api/v1/account/mfa/confirm",
+      { code: totp.generate() },
+      accountToken,
+    );
+    assert.equal(confirm.status, 201);
+    assert.equal(confirmed.recoveryCodes.length, 10);
+    const [revokedEnrollment] = await invitedBrowser.json(
+      "/api/v1/account/mfa",
+      undefined,
+      accountToken,
+    );
+    assert.equal(revokedEnrollment.status, 401);
+    const mfaBrowser = new Browser();
+    const mfaLogin = await login(
+      mfaBrowser,
+      "iam-account",
+      inviteEmail,
+      newPass,
+      confirmed.recoveryCodes[0],
+    );
+    const [mfaStatus, mfaBody] = await mfaBrowser.json(
+      "/api/v1/account/mfa",
+      undefined,
+      mfaLogin.tokens.access_token,
+    );
+    assert.equal(mfaStatus.status, 200);
+    assert.equal(mfaBody.enabled, true);
+    assert.equal(mfaBody.recoveryCodesRemaining, 9);
+    // Password reset is generic for existing and unknown email; MFA survives reset.
+    const [unknown, unknownBody] = await mfaBrowser.json(
+      "/api/v1/account/password/reset/request",
+      { email: "missing@example.test" },
+    );
+    const [known, knownBody] = await mfaBrowser.json(
+      "/api/v1/account/password/reset/request",
+      { email: inviteEmail },
+    );
+    assert.equal(unknown.status, 201);
+    assert.deepEqual(unknownBody, knownBody);
+    const [, resetMails] = await adminBrowser.json(
+      "/api/v1/sandbox/account-messages",
+      undefined,
+      administrator.tokens.access_token,
+    );
+    const resetToken = new URL(
+      resetMails.find((m) => m.recipient === inviteEmail && m.kind === "reset")
+        .link,
+    ).hash.slice(1);
+    const replacement = randomBytes(20).toString("base64url");
+    const [reset] = await mfaBrowser.json(
+      "/api/v1/account/password/reset/complete",
+      { token: resetToken, password: replacement },
+    );
+    assert.equal(reset.status, 201);
+    const [resetReplay] = await mfaBrowser.json(
+      "/api/v1/account/password/reset/complete",
+      { token: resetToken, password: newPass },
+    );
+    assert.equal(resetReplay.status, 400);
+    const [invalidated] = await mfaBrowser.json(
+      "/api/v1/account/mfa",
+      undefined,
+      mfaLogin.tokens.access_token,
+    );
+    assert.equal(invalidated.status, 401);
+    const relogin = await login(
+      new Browser(),
+      "iam-account",
+      inviteEmail,
+      replacement,
+      confirmed.recoveryCodes[1],
+    );
+    const [afterReset, afterMfa] = await mfaBrowser.json(
+      "/api/v1/account/mfa",
+      undefined,
+      relogin.tokens.access_token,
+    );
+    assert.equal(afterReset.status, 200);
+    assert.equal(afterMfa.enabled, true);
+    const [recoveryReplay] = await mfaBrowser.json(
+      "/api/v1/account/mfa/disable",
+      { password: replacement, code: confirmed.recoveryCodes[1] },
+      relogin.tokens.access_token,
+    );
+    assert.equal(recoveryReplay.status, 401);
+    const [disable] = await mfaBrowser.json(
+      "/api/v1/account/mfa/disable",
+      { password: replacement, code: confirmed.recoveryCodes[2] },
+      relogin.tokens.access_token,
+    );
+    assert.equal(disable.status, 201);
+    const plainLogin = await login(
+      new Browser(),
+      "iam-account",
+      inviteEmail,
+      replacement,
+    );
+    assert.ok(plainLogin.tokens.access_token);
+    // Provider validation is mocked, never a real CAPTCHA or network transaction.
+    const { CaptchaService } = await import("../dist/security/captcha.js");
+    const captcha = app.get(CaptchaService);
+    config.captchaMode = "turnstile";
+    process.env.TURNSTILE_SECRET_KEY = "test-only";
+    try {
+      const fake = async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            hostname: "127.0.0.1",
+            action: "iam_login",
+          }),
+          { status: 200 },
+        );
+      const wrong = async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            hostname: "evil.example",
+            action: "iam_login",
+          }),
+          { status: 200 },
+        );
+      await assert.rejects(
+        captcha.verify(undefined, config.origin, "iam_login", fake),
+      );
+      await assert.rejects(
+        captcha.verify("wrong-host", config.origin, "iam_login", wrong),
+      );
+      await captcha.verify(
+        "synthetic-one-use",
+        config.origin,
+        "iam_login",
+        fake,
+      );
+      await assert.rejects(
+        captcha.verify("synthetic-one-use", config.origin, "iam_login", fake),
+      );
+      await assert.rejects(
+        captcha.verify("wrong-action", config.origin, "iam_recover", fake),
+      );
+    } finally {
+      config.captchaMode = "disabled";
+      delete process.env.TURNSTILE_SECRET_KEY;
+    }
 
     const uid = randomUUID(),
       mobile = "09000000001";

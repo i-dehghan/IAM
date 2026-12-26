@@ -57,6 +57,8 @@ export interface Identity {
   enabled: boolean;
   platform_admin: boolean;
   password_hash: string;
+  email_verified_at: Date | null;
+  credential_changed_at: Date | null;
 }
 @Injectable()
 export class IdentityService {
@@ -84,6 +86,7 @@ export class IdentityService {
   async allowed(id: string, client: string) {
     const u = await this.user(id);
     if (!u) return false;
+    if (client === "iam-account") return true;
     if (client === "iam-console")
       return (
         u.platform_admin ||

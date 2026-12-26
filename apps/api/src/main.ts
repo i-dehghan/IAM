@@ -21,6 +21,7 @@ import { OidcService } from "./protocol/service.js";
 import { PersistenceModule } from "./platform/module.js";
 import { ProtocolModule } from "./protocol/module.js";
 import { DirectoryModule } from "./directory/module.js";
+import { LifecycleModule } from "./lifecycle/module.js";
 import { FederationModule } from "./federation/module.js";
 import { config, root } from "./platform/config.js";
 const consoleDir = resolve(root, "apps/console/dist");
@@ -38,6 +39,11 @@ class ShellController {
     "",
     "console",
     "console/callback",
+    "account",
+    "account/callback",
+    "account/invite",
+    "account/reset",
+    "account/recover",
     "interaction/:uid",
     "client-a",
     "client-a/callback",
@@ -55,6 +61,7 @@ class ShellController {
     ProtocolModule,
     DirectoryModule,
     FederationModule,
+    LifecycleModule,
   ],
   controllers: [ShellController],
 })
@@ -93,7 +100,16 @@ export async function createApp() {
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'"],
+          scriptSrc: [
+            "'self'",
+            ...(config.captchaMode === "turnstile"
+              ? ["https://challenges.cloudflare.com"]
+              : []),
+          ],
+          frameSrc:
+            config.captchaMode === "turnstile"
+              ? ["https://challenges.cloudflare.com"]
+              : ["'none'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", "data:"],
           connectSrc: ["'self'"],

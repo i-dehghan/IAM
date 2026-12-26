@@ -1,3 +1,4 @@
+import * as OTPAuth from "otpauth";
 import { createRenderer } from "../examples/custom-login/server.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -10,6 +11,8 @@ process.env.IAM_SECRETS_FILE = join(temp, "secrets.json");
 process.env.IAM_TEST_DB = "memory";
 delete process.env.DATABASE_URL;
 process.env.OTP_MODE = "sandbox";
+process.env.EMAIL_MODE = "sandbox";
+process.env.CAPTCHA_MODE = "disabled";
 process.env.PUBLIC_ORIGIN = "http://127.0.0.1:18081";
 process.env.IAM_TRUSTED_LOGIN_UI_ORIGINS = "http://127.0.0.1:18082";
 const { provisionSecrets, config } =
@@ -135,6 +138,96 @@ try {
   await page.getByRole("button", { name: "کاربران", exact: true }).click();
   await page.getByRole("heading", { name: "مدیریت عضویت کاربران" }).waitFor();
   await page.screenshot({ path: join(out, "users.png"), fullPage: true });
+
+  const inviteEmail = "invite-browser@example.test";
+  await page.getByLabel("ایمیل دعوت‌شونده", { exact: true }).fill(inviteEmail);
+  await page.getByRole("button", { name: "ارسال دعوت" }).click();
+  await page.getByText(inviteEmail, { exact: true }).waitFor();
+  await page.getByRole("button", { name: "صندوق ایمیل آزمایشی" }).click();
+  await page
+    .getByRole("heading", { name: "صندوق ایمیل محیط غیرتولیدی" })
+    .waitFor();
+  await page.getByRole("button", { name: "به‌روزرسانی" }).click();
+  const link = await page
+    .getByRole("link", { name: "بازکردن لینک آزمایشی" })
+    .getAttribute("href");
+  assert.ok(link);
+  const accountContext = await browser.newContext({
+    viewport: { width: 950, height: 750 },
+  });
+  const accountPage = await accountContext.newPage();
+  await accountPage.goto(link);
+  await accountPage.getByLabel("نام و نام خانوادگی").fill("کاربر دعوت‌شده");
+  await accountPage
+    .getByLabel("رمز عبور (برای حساب موجود، رمز فعلی)")
+    .fill(pass);
+  await accountPage.getByRole("button", { name: "تأیید", exact: true }).click();
+  await accountPage
+    .getByText("عملیات با موفقیت انجام شد.", { exact: false })
+    .waitFor();
+  await accountPage.getByRole("link", { name: "ورود به حساب" }).click();
+  await accountPage.getByRole("button", { name: "ورود یکپارچه" }).click();
+  await accountPage
+    .getByLabel("نام کاربری، ایمیل یا شماره موبایل")
+    .fill(inviteEmail);
+  await accountPage.getByLabel("رمز عبور", { exact: true }).fill(pass);
+  await accountPage.getByRole("button", { name: "ورود", exact: true }).click();
+  await accountPage.getByRole("button", { name: "تأیید و ادامه" }).click();
+  await accountPage.getByRole("heading", { name: "امنیت حساب من" }).waitFor();
+  await accountPage.getByLabel("رمز فعلی").fill(pass);
+  await accountPage
+    .getByRole("button", { name: "تنظیم احراز هویت دومرحله‌ای" })
+    .click();
+  await accountPage.getByLabel("کد شش‌رقمی Authenticator").waitFor();
+  const mfaSecret = await accountPage
+    .locator(".chips span")
+    .first()
+    .textContent();
+  const mfaGenerator = new OTPAuth.TOTP({
+    secret: OTPAuth.Secret.fromBase32(mfaSecret),
+    period: 30,
+    digits: 6,
+    algorithm: "SHA1",
+  });
+  await accountPage
+    .getByLabel("کد شش‌رقمی Authenticator")
+    .fill(mfaGenerator.generate());
+  await accountPage
+    .getByRole("button", { name: "فعال‌سازی", exact: true })
+    .click();
+  await accountPage
+    .getByText("کدهای بازیابی را در محل امن نگه دارید.", { exact: false })
+    .waitFor();
+  const recovery = await accountPage
+    .locator(".chips span")
+    .first()
+    .textContent();
+  // Never capture the TOTP secret or recovery codes in artifacts.
+  await accountPage.getByRole("button", { name: "ورود مجدد" }).click();
+  await accountPage.getByRole("button", { name: "ورود یکپارچه" }).click();
+  await accountPage
+    .getByLabel("نام کاربری، ایمیل یا شماره موبایل")
+    .fill(inviteEmail);
+  await accountPage.getByLabel("رمز عبور", { exact: true }).fill(pass);
+  await accountPage.getByRole("button", { name: "ورود", exact: true }).click();
+  await accountPage.getByLabel("کد Authenticator یا کد بازیابی").waitFor();
+  await accountPage.screenshot({
+    path: join(out, "mfa-challenge.png"),
+    fullPage: true,
+  });
+  await accountPage.getByLabel("کد Authenticator یا کد بازیابی").fill(recovery);
+  await accountPage.getByRole("button", { name: "ورود", exact: true }).click();
+  // Grant was revoked by enrollment, so new consent may be needed.
+  await accountPage.getByRole("button", { name: "تأیید و ادامه" }).click();
+  await accountPage.getByRole("heading", { name: "امنیت حساب من" }).waitFor();
+  await accountPage
+    .getByText("احراز هویت دومرحله‌ای فعال است.", { exact: false })
+    .waitFor();
+  await accountContext.close();
+  console.log(
+    "Browser: invitation, user-selected password, MFA enrollment and recovery-code sign-in verified.",
+  );
+
   await page.goto(config.origin + "/client-a");
   await page.getByRole("button", { name: "ورود یکپارچه" }).click();
   await page.getByRole("button", { name: "تأیید و ادامه" }).click();

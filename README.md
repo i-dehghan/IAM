@@ -4,7 +4,7 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.2.0 – development foundation with custom login API. Not approved for production.**
+**0.3.0 – account lifecycle and MFA foundation. Not approved for production.**
 
 ## Run locally (Windows / Linux / macOS)
 
@@ -95,3 +95,12 @@ provided via `npm run example:login`. No ROPC or direct password-to-token
 endpoint is introduced. See [integration guide (FA)](docs/api/CUSTOM_LOGIN_FA.md),
 [OpenAPI JSON](docs/api/login-v1.openapi.json) and
 `GET /api/v1/auth/config` on your issuer.
+
+## Account lifecycle and MFA
+
+In local development set `EMAIL_MODE=sandbox` to enable the isolated account
+email inbox. Invite people from the organization Users tab, accept the one-use
+link, choose a password, and use `/account/recover` for reset. The account
+security portal `/account` supports TOTP and single-use recovery codes.
+Actual Turnstile verification is gated by `CAPTCHA_MODE=turnstile` and private
+provider configuration. See [account lifecycle integration guide](docs/api/ACCOUNT_LIFECYCLE_FA.md).

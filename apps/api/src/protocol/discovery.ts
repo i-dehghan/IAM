@@ -1,13 +1,16 @@
+import { CaptchaService } from "../security/captcha.js";
 import { Controller, Get } from "@nestjs/common";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { config, root } from "../platform/config.js";
 @Controller("api/v1/auth")
 export class AuthDiscoveryController {
+  constructor(private captcha: CaptchaService) {}
   @Get("config")
   config() {
     return {
       apiVersion: "1",
+      captcha: this.captcha.metadata(),
       issuer: config.origin + "/oidc",
       discovery: config.origin + "/oidc/.well-known/openid-configuration",
       interactionApi: config.origin + "/interaction/{uid}/api/v1",

@@ -41,6 +41,16 @@
             required /></label
         ><button>Verify code</button>
       </form>
+      <form id="mfa-verify" hidden>
+        <label
+          >Authenticator or recovery code<input
+            id="mfa-code"
+            autocomplete="one-time-code"
+            maxlength="22"
+            required /></label
+        ><button>Verify second factor</button>
+      </form>
+      <div id="captcha"></div>
       <section id="consent" hidden>
         <h2>Allow product access?</h2>
         <p id="scopes"></p>

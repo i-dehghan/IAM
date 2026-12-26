@@ -13,6 +13,8 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL,
   dataDir: resolve(root, ".data"),
   otpMode: process.env.OTP_MODE ?? "disabled",
+  emailMode: process.env.EMAIL_MODE ?? "disabled",
+  captchaMode: process.env.CAPTCHA_MODE ?? "disabled",
   googleEnabled: !!(
     process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
   ),
@@ -33,6 +35,17 @@ if (
   (config.production && ["test", "sandbox"].includes(config.otpMode))
 )
   throw new Error("Invalid OTP mode");
+if (
+  !["disabled", "sandbox"].includes(config.emailMode) ||
+  (config.production && config.emailMode === "sandbox")
+)
+  throw new Error("Invalid email mode");
+if (
+  !["disabled", "turnstile"].includes(config.captchaMode) ||
+  (config.captchaMode === "turnstile" &&
+    (!process.env.TURNSTILE_SITE_KEY || !process.env.TURNSTILE_SECRET_KEY))
+)
+  throw new Error("Invalid CAPTCHA configuration");
 export interface Secrets {
   cookies: string[];
   otpKey: string;

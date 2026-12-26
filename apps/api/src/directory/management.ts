@@ -37,13 +37,13 @@ import {
   password,
   redirect,
 } from "../platform/validation.js";
-type Principal = {
+export type Principal = {
   id: string;
   client: string;
   grantId: string;
   sessionUid?: string;
 };
-type ApiRequest = Request & { principal: Principal };
+export type ApiRequest = Request & { principal: Principal };
 @Injectable()
 export class TokenGuard implements CanActivate {
   constructor(
@@ -280,7 +280,7 @@ export class ManagementController {
     const org = this.oid(v);
     await this.directory.admin(r.principal, org);
     return this.db.query(
-      "SELECT i.id,i.email,i.username,i.name,i.mobile,m.org_admin,m.enabled FROM memberships m JOIN identities i ON i.id=m.identity_id WHERE m.organization_id=$1 ORDER BY i.name",
+      "SELECT i.id,i.email,i.username,i.name,i.mobile,i.email_verified_at,m.org_admin,m.enabled FROM memberships m JOIN identities i ON i.id=m.identity_id WHERE m.organization_id=$1 ORDER BY i.name",
       [org],
     );
   }
@@ -325,7 +325,8 @@ export class ManagementController {
     const org = this.oid(v);
     await this.directory.admin(r.principal, org);
     const x = parse(appBody, b);
-    if (x.id === "iam-console") throw new ForbiddenException();
+    if (["iam-console", "iam-account"].includes(x.id))
+      throw new ForbiddenException();
     await this.db.tx(async (q) => {
       await q.query(
         "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris) VALUES($1,$2,$3,$4,$5)",

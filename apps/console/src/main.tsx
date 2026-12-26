@@ -1,5 +1,6 @@
 import React, {
   useEffect,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -37,8 +38,15 @@ const client = path.startsWith("/client-a")
   ? "client-a"
   : path.startsWith("/client-b")
     ? "client-b"
-    : "iam-console";
-const base = client === "iam-console" ? "/console" : "/" + client;
+    : path.startsWith("/account")
+      ? "iam-account"
+      : "iam-console";
+const base =
+  client === "iam-console"
+    ? "/console"
+    : client === "iam-account"
+      ? "/account"
+      : "/" + client;
 const manager = new UserManager({
   authority: origin + "/oidc",
   client_id: client,
@@ -84,33 +92,119 @@ async function json(url: string, options: RequestInit = {}) {
     );
   return x;
 }
+
+type CaptchaConfig = { required: boolean; siteKey?: string; provider?: string };
+let turnstileScript: Promise<any> | undefined;
+function loadTurnstile() {
+  const w = window as any;
+  if (w.turnstile) return Promise.resolve(w.turnstile);
+  if (!turnstileScript)
+    turnstileScript = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src =
+        "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      s.async = true;
+      s.onload = () => resolve(w.turnstile);
+      s.onerror = () => {
+        turnstileScript = undefined;
+        reject(new Error("CAPTCHA unavailable"));
+      };
+      document.head.appendChild(s);
+    });
+  return turnstileScript;
+}
+function CaptchaWidget({
+  settings,
+  action,
+  onToken,
+  revision,
+}: {
+  settings?: CaptchaConfig;
+  action: string;
+  onToken: (value: string) => void;
+  revision: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null),
+    [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!settings?.required || !settings.siteKey) return;
+    let disposed = false,
+      widgetId: string | undefined,
+      api: any;
+    onToken("");
+    setFailed(false);
+    loadTurnstile()
+      .then((t) => {
+        if (disposed || !ref.current) return;
+        api = t;
+        widgetId = t.render(ref.current, {
+          sitekey: settings.siteKey,
+          action,
+          callback: (token: string) => onToken(token),
+          "expired-callback": () => onToken(""),
+          "error-callback": () => {
+            onToken("");
+            setFailed(true);
+          },
+        });
+      })
+      .catch(() => setFailed(true));
+    return () => {
+      disposed = true;
+      if (widgetId !== undefined) api.remove(widgetId);
+    };
+  }, [settings?.required, settings?.siteKey, action, revision]);
+  if (!settings?.required) return null;
+  return (
+    <div>
+      <div ref={ref} />
+      {failed && <Notice>سرویس تأیید امنیتی در دسترس نیست.</Notice>}
+    </div>
+  );
+}
 function Login() {
   const uid = path.split("/")[2],
     url = "/interaction/" + encodeURIComponent(uid) + "/api/v1";
   const [data, setData] = useState<Row>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [mode, setMode] = useState<"password" | "otp" | "code">("password"),
+    [mode, setMode] = useState<"password" | "otp" | "code" | "mfa">("password"),
     [identifier, setIdentifier] = useState(""),
-    [secret, setSecret] = useState("");
+    [secret, setSecret] = useState(""),
+    [captchaToken, setCaptchaToken] = useState(""),
+    [captchaRevision, setCaptchaRevision] = useState(0);
   useEffect(() => {
     json(url + "/details")
-      .then(setData)
+      .then((x) => {
+        setData(x);
+        if (x.mfaRequired) setMode("mfa");
+      })
       .catch(() =>
         setError("درخواست ورود منقضی شده است. دوباره از محصول وارد شوید."),
       );
   }, [url]);
   async function send(action: string, body: Row) {
+    const primary = ["password", "otp/request", "google"].includes(action);
+    if (primary && data?.captcha?.required && !captchaToken) {
+      setError("ابتدا چالش امنیتی را تأیید کنید.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const x = await json(url + "/" + action, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          ...body,
+          ...(primary && captchaToken ? { captchaToken } : {}),
+        }),
       });
       if (x.redirect) location.assign(x.redirect);
-      else if (action === "otp/request") {
+      else if (x.mfaRequired) {
+        setMode("mfa");
+        setSecret("");
+      } else if (action === "otp/request") {
         setMode("code");
         setSecret("");
       }
@@ -119,6 +213,10 @@ function Login() {
         "اطلاعات ورود نامعتبر است یا سرویس در دسترس نیست. دوباره تلاش کنید.",
       );
     } finally {
+      if (primary) {
+        setCaptchaToken("");
+        setCaptchaRevision((v) => v + 1);
+      }
       setBusy(false);
     }
   }
@@ -127,6 +225,10 @@ function Login() {
     if (mode === "password")
       void send("password", { identifier, password: secret });
     else if (mode === "otp") void send("otp/request", { mobile: identifier });
+    else if (mode === "mfa")
+      void send("mfa/verify", {
+        code: secret.replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))),
+      });
     else
       void send("otp/verify", {
         code: secret.replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))),
@@ -197,7 +299,7 @@ function Login() {
           ) : (
             data && (
               <form onSubmit={submit}>
-                {mode !== "code" && (
+                {mode !== "code" && mode !== "mfa" && (
                   <label>
                     {mode === "otp"
                       ? "شماره موبایل"
@@ -213,7 +315,11 @@ function Login() {
                 )}
                 {mode !== "otp" && (
                   <label>
-                    {mode === "code" ? "کد تأیید شش‌رقمی" : "رمز عبور"}
+                    {mode === "mfa"
+                      ? "کد Authenticator یا کد بازیابی"
+                      : mode === "code"
+                        ? "کد تأیید شش‌رقمی"
+                        : "رمز عبور"}
                     <input
                       dir="ltr"
                       type={mode === "password" ? "password" : "text"}
@@ -223,21 +329,38 @@ function Login() {
                           ? "current-password"
                           : "one-time-code"
                       }
-                      maxLength={mode === "code" ? 6 : 256}
+                      maxLength={
+                        mode === "code" ? 6 : mode === "mfa" ? 22 : 256
+                      }
                       required
                       value={secret}
                       onChange={(e) => setSecret(e.target.value)}
                     />
                   </label>
                 )}
-                <button disabled={busy}>
+                {["password", "otp"].includes(mode) && (
+                  <CaptchaWidget
+                    settings={data.captcha}
+                    action="iam_login"
+                    onToken={setCaptchaToken}
+                    revision={captchaRevision}
+                  />
+                )}
+                <button
+                  disabled={
+                    busy ||
+                    (["password", "otp"].includes(mode) &&
+                      data.captcha?.required &&
+                      !captchaToken)
+                  }
+                >
                   {busy
                     ? "در حال بررسی…"
                     : mode === "otp"
                       ? "ارسال کد"
                       : "ورود"}
                 </button>
-                {data.googleEnabled && (
+                {mode !== "mfa" && data.googleEnabled && (
                   <button
                     type="button"
                     className="secondary"
@@ -246,7 +369,7 @@ function Login() {
                     ورود با Google
                   </button>
                 )}
-                {data.otpEnabled && (
+                {mode !== "mfa" && data.otpEnabled && (
                   <button
                     type="button"
                     className="secondary"
@@ -257,6 +380,9 @@ function Login() {
                   >
                     {mode === "password" ? "ورود با پیامک" : "ورود با رمز عبور"}
                   </button>
+                )}
+                {mode === "password" && (
+                  <a href="/account/recover">رمز عبور را فراموش کرده‌اید؟</a>
                 )}
               </form>
             )
@@ -338,7 +464,257 @@ function App() {
         </main>
       </div>
     );
-  return <Console user={user} />;
+  return client === "iam-account" ? (
+    <AccountSecurity user={user} />
+  ) : (
+    <Console user={user} />
+  );
+}
+
+function AccountFlow() {
+  const kind = path.endsWith("invite")
+    ? "invite"
+    : path.endsWith("reset")
+      ? "reset"
+      : "recover";
+  const [token] = useState(() => location.hash.slice(1)),
+    [error, setError] = useState(""),
+    [done, setDone] = useState(false),
+    [busy, setBusy] = useState(false),
+    [captchaSettings, setCaptchaSettings] = useState<CaptchaConfig>(),
+    [captchaToken, setCaptchaToken] = useState(""),
+    [captchaRevision, setCaptchaRevision] = useState(0);
+  useEffect(() => {
+    if (location.hash) history.replaceState(null, "", location.pathname);
+    json("/api/v1/auth/config")
+      .then((x) => setCaptchaSettings(x.captcha))
+      .catch(() => {});
+  }, []);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    if (kind !== "reset" && captchaSettings?.required && !captchaToken) {
+      setError("ابتدا چالش امنیتی را تأیید کنید.");
+      return;
+    }
+    setBusy(true);
+    const f = Object.fromEntries(new FormData(e.currentTarget));
+    try {
+      const url =
+        kind === "invite"
+          ? "/account/invite/accept"
+          : kind === "reset"
+            ? "/account/password/reset/complete"
+            : "/account/password/reset/request";
+      const body =
+        kind === "recover"
+          ? { email: f.email }
+          : kind === "invite"
+            ? { token, name: f.name, password: f.password }
+            : { token, password: f.password };
+      await json("/api/v1" + url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...body,
+          ...(captchaToken ? { captchaToken } : {}),
+        }),
+      });
+      setDone(true);
+    } catch {
+      setError("درخواست معتبر نیست یا منقضی شده. دوباره تلاش کنید.");
+    } finally {
+      setCaptchaToken("");
+      setCaptchaRevision((v) => v + 1);
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="auth-page">
+      <section className="auth-hero">
+        <Brand />
+        <h1>حساب شما، امن‌تر.</h1>
+      </section>
+      <main className="auth-main">
+        <div className="auth-card">
+          <div className="eyebrow">مدیریت حساب</div>
+          <h2>
+            {kind === "invite"
+              ? "پذیرش دعوت سازمان"
+              : kind === "reset"
+                ? "تعیین رمز جدید"
+                : "بازیابی رمز عبور"}
+          </h2>
+          {error && <Notice>{error}</Notice>}
+          {done ? (
+            <>
+              <p>
+                {kind === "recover"
+                  ? "اگر حساب تأییدشده‌ای وجود داشته باشد، راهنمای بازیابی ارسال خواهد شد."
+                  : "عملیات با موفقیت انجام شد. به محصول یا صفحه حساب بازگردید."}
+              </p>
+              <a href="/account">ورود به حساب</a>
+            </>
+          ) : (
+            <form onSubmit={submit}>
+              {kind === "recover" ? (
+                <Field label="ایمیل حساب" name="email" type="email" ltr />
+              ) : (
+                <>
+                  {kind === "invite" && (
+                    <Field label="نام و نام خانوادگی" name="name" />
+                  )}
+                  <Field
+                    label={
+                      kind === "invite"
+                        ? "رمز عبور (برای حساب موجود، رمز فعلی)"
+                        : "رمز عبور جدید (حداقل ۱۲ حرف)"
+                    }
+                    name="password"
+                    type="password"
+                    ltr
+                  />
+                </>
+              )}
+              {kind !== "reset" && (
+                <CaptchaWidget
+                  settings={captchaSettings}
+                  action={kind === "invite" ? "iam_invite" : "iam_recover"}
+                  onToken={setCaptchaToken}
+                  revision={captchaRevision}
+                />
+              )}
+              <button
+                disabled={
+                  busy ||
+                  (kind !== "recover" && !token) ||
+                  (kind !== "reset" &&
+                    captchaSettings?.required &&
+                    !captchaToken)
+                }
+              >
+                {kind === "recover" ? "ارسال لینک بازیابی" : "تأیید"}
+              </button>
+            </form>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+function AccountSecurity({ user }: { user: User }) {
+  const [status, setStatus] = useState<Row>(),
+    [setup, setSetup] = useState<Row>(),
+    [codes, setCodes] = useState<string[]>([]),
+    [error, setError] = useState(""),
+    [done, setDone] = useState(false);
+  const api = (p: string, b?: Row) =>
+    json("/api/v1/account/mfa" + p, {
+      method: b ? "POST" : "GET",
+      headers: {
+        Authorization: "Bearer " + user.access_token,
+        ...(b ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(b ? { body: JSON.stringify(b) } : {}),
+    });
+  useEffect(() => {
+    api("")
+      .then(setStatus)
+      .catch((e) => setError(e.message));
+  }, []);
+  const submit = async (e: FormEvent<HTMLFormElement>, action: string) => {
+    e.preventDefault();
+    setError("");
+    const f = Object.fromEntries(new FormData(e.currentTarget));
+    try {
+      const body =
+        action === "enroll"
+          ? { password: f.password }
+          : action === "confirm"
+            ? { code: f.code }
+            : { password: f.password, code: f.code };
+      const result = await api("/" + action, body);
+      if (action === "enroll") setSetup(result);
+      else if (action === "confirm") {
+        setCodes(result.recoveryCodes);
+        setSetup(undefined);
+        setDone(true);
+      } else setDone(true);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <main className="product-view">
+      <Brand />
+      <div className="panel">
+        <h1>امنیت حساب من</h1>
+        {error && <Notice>{error}</Notice>}
+        {done ? (
+          <>
+            <h3>تغییرات ثبت شد. نشست‌های قبلی ابطال شدند.</h3>
+            {codes.length > 0 && (
+              <>
+                <p>
+                  کدهای بازیابی را در محل امن نگه دارید. فقط همین‌بار نمایش داده
+                  می‌شوند.
+                </p>
+                <div className="chips">
+                  {codes.map((c) => (
+                    <span key={c}>{c}</span>
+                  ))}
+                </div>
+              </>
+            )}
+            <button onClick={() => location.assign("/account")}>
+              ورود مجدد
+            </button>
+          </>
+        ) : status?.enabled ? (
+          <>
+            <p>
+              احراز هویت دومرحله‌ای فعال است. کد بازیابی باقی‌مانده:{" "}
+              {fa(status.recoveryCodesRemaining)}
+            </p>
+            <form className="form-grid" onSubmit={(e) => submit(e, "disable")}>
+              <Field label="رمز عبور" name="password" type="password" ltr />
+              <Field label="کد Authenticator یا بازیابی" name="code" ltr />
+              <button className="danger">غیرفعال‌سازی MFA</button>
+            </form>
+          </>
+        ) : setup ? (
+          <>
+            <p>
+              این کلید را در برنامه Authenticator وارد کنید؛ سپس کد فعلی را وارد
+              کنید.
+            </p>
+            <div className="chips">
+              <span>{setup.secret}</span>
+            </div>
+            <form className="form-grid" onSubmit={(e) => submit(e, "confirm")}>
+              <Field label="کد شش‌رقمی Authenticator" name="code" ltr />
+              <button>فعال‌سازی</button>
+            </form>
+          </>
+        ) : (
+          status && (
+            <form className="form-grid" onSubmit={(e) => submit(e, "enroll")}>
+              <Field label="رمز فعلی" name="password" type="password" ltr />
+              <button>تنظیم احراز هویت دومرحله‌ای</button>
+            </form>
+          )
+        )}
+        {!done && (
+          <button
+            className="secondary"
+            onClick={() => manager.signoutRedirect()}
+          >
+            خروج
+          </button>
+        )}
+      </div>
+    </main>
+  );
 }
 function Console({ user }: { user: User }) {
   const [me, setMe] = useState<Row>(),
@@ -354,6 +730,9 @@ function Console({ user }: { user: User }) {
     [sessions, setSessions] = useState<Row[]>([]),
     [sandbox, setSandbox] = useState<Row[]>([]),
     [sandboxEnabled, setSandboxEnabled] = useState(false),
+    [mailEnabled, setMailEnabled] = useState(false),
+    [mail, setMail] = useState<Row[]>([]),
+    [invites, setInvites] = useState<Row[]>([]),
     [access, setAccess] = useState<Row>(),
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
@@ -383,6 +762,9 @@ function Console({ user }: { user: User }) {
     setApps(a);
     setMembers(m);
     setEvents(e);
+    api(orgPath + "/invitations")
+      .then(setInvites)
+      .catch(() => setInvites([]));
     setApp((v) => (a.some((x: Row) => x.id === v) ? v : (a[0]?.id ?? "")));
   }
   async function refreshRoles() {
@@ -407,6 +789,13 @@ function Console({ user }: { user: User }) {
     api("/sessions")
       .then(setSessions)
       .catch(() => {});
+    if (client === "iam-console")
+      api("/sandbox/account-messages")
+        .then((x) => {
+          setMail(x);
+          setMailEnabled(true);
+        })
+        .catch(() => {});
     if (client === "iam-console")
       api("/sandbox/messages")
         .then((x) => {
@@ -463,6 +852,9 @@ function Console({ user }: { user: User }) {
     ["roles", "نقش‌ها و دسترسی", KeyRound],
     ["sessions", "نشست‌های فعال", Lock],
     ["audit", "گزارش حسابرسی", History],
+    ...(mailEnabled
+      ? [["mail", "صندوق ایمیل آزمایشی", Activity] as const]
+      : []),
     ...(sandboxEnabled
       ? [["sandbox", "صندوق پیامک آزمایشی", Activity] as const]
       : []),
@@ -616,6 +1008,48 @@ function Console({ user }: { user: User }) {
         {tab === "users" && (
           <section className="panel">
             <h2>مدیریت عضویت کاربران</h2>
+            {org && (
+              <>
+                <h3>دعوت کاربر جدید</h3>
+                <form
+                  className="form-grid"
+                  onSubmit={(e) =>
+                    form(e, (v) =>
+                      mutate(orgPath + "/invitations", { email: v.email }),
+                    )
+                  }
+                >
+                  <Field
+                    label="ایمیل دعوت‌شونده"
+                    name="email"
+                    type="email"
+                    ltr
+                  />
+                  <button>ارسال دعوت</button>
+                </form>
+                <Records
+                  rows={invites}
+                  cols={["email", "created_at", "expires_at", "used_at"]}
+                  action={(a) =>
+                    !a.used_at && (
+                      <button
+                        className="secondary small"
+                        onClick={() =>
+                          mutate(
+                            orgPath + "/invitations/" + a.id + "/revoke",
+                            {},
+                            "PATCH",
+                          )
+                        }
+                      >
+                        ابطال دعوت
+                      </button>
+                    )
+                  }
+                />
+                <h3>ایجاد مستقیم حساب (موقت)</h3>
+              </>
+            )}
             {org && (
               <form
                 className="form-grid"
@@ -888,6 +1322,31 @@ function Console({ user }: { user: User }) {
             />
           </section>
         )}
+        {tab === "mail" && (
+          <section className="panel">
+            <h2>صندوق ایمیل محیط غیرتولیدی</h2>
+            <p>فقط لینک‌های فعال در محیط ایزوله؛ پیام خارجی ارسال نمی‌شود.</p>
+            <button
+              className="secondary"
+              onClick={() =>
+                api("/sandbox/account-messages")
+                  .then(setMail)
+                  .catch((e) => setError(e.message))
+              }
+            >
+              به‌روزرسانی
+            </button>
+            <Records
+              rows={mail}
+              cols={["recipient", "kind", "created_at", "expires_at"]}
+              action={(m) => (
+                <a href={m.link} target="_blank" rel="noreferrer">
+                  بازکردن لینک آزمایشی
+                </a>
+              )}
+            />
+          </section>
+        )}
         {tab === "sandbox" && (
           <section className="panel">
             <h2>صندوق پیامک محیط غیرتولیدی</h2>
@@ -961,6 +1420,8 @@ function Field({
   );
 }
 const titles: Row = {
+  kind: "نوع پیام",
+  used_at: "مصرف/ابطال",
   username: "نام کاربری",
   recipient: "شماره مقصد",
   code: "کد ورود",
@@ -1029,5 +1490,13 @@ function Records({
   );
 }
 createRoot(document.getElementById("root")!).render(
-  path.startsWith("/interaction/") ? <Login /> : <App />,
+  path.startsWith("/interaction/") ? (
+    <Login />
+  ) : ["/account/invite", "/account/reset", "/account/recover"].includes(
+      path,
+    ) ? (
+    <AccountFlow />
+  ) : (
+    <App />
+  ),
 );

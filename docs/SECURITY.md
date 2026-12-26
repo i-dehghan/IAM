@@ -21,8 +21,10 @@ Remaining gates:
 - Security threat-model and review of all OIDC configuration and supported client
   types; conformance, confidential clients/service-to-service flows, separate
   audience/resource authorization and introspection contracts.
-- Credential reset, forced initial password rotation, MFA, CAPTCHA, recovery
-  and self-service enrollment; account and application lifecycle controls.
+- Forced initial password rotation for legacy direct-created accounts,
+  organization-wide MFA policies and recovery escalation, public company onboarding.
+  Invitation, password reset, TOTP/recovery codes and configurable CAPTCHA now
+  implemented; live provider and full concurrency/security acceptance remain.
 - Live notification delivery-status reconciliation, worker HA and crash recovery; separate
   sandbox/production credentials and databases; live Google/Kavenegar testing.
 - Refresh replay and revocation tests under real concurrency and process failure;

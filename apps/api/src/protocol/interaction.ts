@@ -13,6 +13,8 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { config } from "../platform/config.js";
 import { OidcService } from "../protocol/service.js";
+import { CaptchaService } from "../security/captcha.js";
+import { MfaService, validMfaCode } from "../identity/mfa.js";
 import { IdentityService } from "../identity/service.js";
 import { LoginUiPolicy } from "./login-ui.js";
 import { parse } from "../platform/validation.js";
@@ -22,6 +24,8 @@ export class InteractionController {
     private oidc: OidcService,
     private identity: IdentityService,
     private loginUi: LoginUiPolicy,
+    private mfa: MfaService,
+    private captcha: CaptchaService,
   ) {}
   private async details(uid: string, req: Request, res: Response) {
     try {
@@ -50,6 +54,8 @@ export class InteractionController {
     return {
       uid,
       apiVersion: "1",
+      captcha: this.captcha.metadata(),
+      mfaRequired: await this.mfa.pending(uid, String(i.params.client_id)),
       clientId: String(i.params.client_id),
       prompt: i.prompt.name,
       client: client?.clientName ?? String(i.params.client_id),
@@ -74,9 +80,15 @@ export class InteractionController {
         .object({
           identifier: z.string().min(1).max(254),
           password: z.string().min(1).max(256),
+          captchaToken: z.string().max(2048).optional(),
         })
         .strict(),
       body,
+    );
+    await this.captcha.verify(
+      input.captchaToken,
+      req.get("origin") ?? config.origin,
+      "iam_login",
     );
     const u = await this.identity.password(
       input.identifier,
@@ -84,6 +96,8 @@ export class InteractionController {
       String(i.params.client_id),
       req.ip ?? "unknown",
     );
+    if (await this.mfa.prepare(uid, u.id, String(i.params.client_id), "pwd"))
+      return { mfaRequired: true };
     return {
       redirect: await this.oidc.provider.interactionResult(
         req,
@@ -104,11 +118,21 @@ export class InteractionController {
     await this.loginUi.assertRequestOrigin(req, String(i.params.client_id));
     if (i.prompt.name !== "login")
       throw new BadRequestException("Wrong interaction");
-    const { mobile } = parse(
-      z.object({ mobile: z.string().min(10).max(25) }).strict(),
+    const { mobile, captchaToken } = parse(
+      z
+        .object({
+          mobile: z.string().min(10).max(25),
+          captchaToken: z.string().max(2048).optional(),
+        })
+        .strict(),
       body,
     );
     // Never send the code back to the browser. The isolated test transport is invoked directly in tests.
+    await this.captcha.verify(
+      captchaToken,
+      req.get("origin") ?? config.origin,
+      "iam_login",
+    );
     await this.identity.requestOtp(
       uid,
       mobile,
@@ -138,6 +162,8 @@ export class InteractionController {
       String(i.params.client_id),
       req.ip ?? "unknown",
     );
+    if (await this.mfa.prepare(uid, u.id, String(i.params.client_id), "otp"))
+      return { mfaRequired: true };
     return {
       redirect: await this.oidc.provider.interactionResult(
         req,
@@ -206,6 +232,37 @@ export class InteractionController {
         req,
         res,
         { error: "access_denied", error_description: "Login cancelled" },
+        { mergeWithLastSubmission: false },
+      ),
+    };
+  }
+
+  @Post(":uid/api/v1/mfa/verify")
+  async verifyMfa(
+    @Param("uid") uid: string,
+    @Body() body: unknown,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const i = await this.details(uid, req, res);
+    await this.loginUi.assertRequestOrigin(req, String(i.params.client_id));
+    if (i.prompt.name !== "login")
+      throw new BadRequestException("Wrong interaction");
+    const { code } = parse(
+      z.object({ code: z.string().regex(validMfaCode) }).strict(),
+      body,
+    );
+    const result = await this.mfa.verifyLogin(
+      uid,
+      String(i.params.client_id),
+      code,
+      req.ip ?? "unknown",
+    );
+    return {
+      redirect: await this.oidc.provider.interactionResult(
+        req,
+        res,
+        { login: { accountId: result.id, amr: result.amr } },
         { mergeWithLastSubmission: false },
       ),
     };
