@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 — Bring-your-own login UI
+
+- Versioned interaction API, OpenAPI and discovery, independent UI sample.
+- Per-application operator-approved same-site renderer; no password grant.
+- Exact-origin CORS and signed interaction cookie enforcement.
+
 ## 0.1.0 — foundation
 
 - Standalone NestJS / React workspace and persistent local setup.

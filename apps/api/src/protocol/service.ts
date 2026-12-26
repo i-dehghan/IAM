@@ -7,6 +7,7 @@ import Provider, {
 import { Database } from "../platform/db.js";
 import { IdentityService } from "../identity/service.js";
 import { config, readSecrets } from "../platform/config.js";
+import { LoginUiPolicy } from "./login-ui.js";
 const consoleClient: import("oidc-provider").ClientMetadata = {
   client_id: "iam-console",
   client_name: "IAM Console",
@@ -22,6 +23,7 @@ export class OidcService {
   constructor(
     private db: Database,
     identities: IdentityService,
+    loginUi: LoginUiPolicy,
   ) {
     const adapter = (model: string) => ({
       upsert: async (
@@ -114,7 +116,9 @@ export class OidcService {
       pkce: { required: () => true },
       responseTypes: ["code"],
       clientBasedCORS: (_ctx, origin, client) =>
-        (client.redirectUris ?? []).some((uri) => new URL(uri).origin === origin),
+        (client.redirectUris ?? []).some(
+          (uri) => new URL(uri).origin === origin,
+        ),
       scopes: ["openid", "profile", "email", "offline_access"],
       claims: { openid: ["sub"], profile: ["name"], email: ["email"] },
       ttl: {
@@ -131,7 +135,12 @@ export class OidcService {
         client.grantTypeAllowed("refresh_token") &&
         code.scopes.has("offline_access"),
       interactions: {
-        url: (_ctx, interaction) => "/interaction/" + interaction.uid,
+        url: async (ctx, interaction) => {
+          const origin = await loginUi.originForClient(
+            String(ctx.oidc.client?.clientId ?? ""),
+          );
+          return origin + "/interaction/" + interaction.uid;
+        },
       },
       findAccount: async (ctx, id) => {
         const client = ctx.oidc.client?.clientId;

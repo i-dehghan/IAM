@@ -1,0 +1,30 @@
+import { Controller, Get } from "@nestjs/common";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { config, root } from "../platform/config.js";
+@Controller("api/v1/auth")
+export class AuthDiscoveryController {
+  @Get("config")
+  config() {
+    return {
+      apiVersion: "1",
+      issuer: config.origin + "/oidc",
+      discovery: config.origin + "/oidc/.well-known/openid-configuration",
+      interactionApi: config.origin + "/interaction/{uid}/api/v1",
+      openapi: config.origin + "/api/v1/auth/openapi.json",
+      authorizationFlow: "authorization_code",
+      pkce: "S256",
+      loginMethods: [
+        "password",
+        ...(config.otpMode === "disabled" ? [] : ["otp"]),
+        ...(config.googleEnabled ? ["google"] : []),
+      ],
+    };
+  }
+  @Get("openapi.json")
+  async openapi() {
+    return JSON.parse(
+      await readFile(resolve(root, "docs/api/login-v1.openapi.json"), "utf8"),
+    );
+  }
+}

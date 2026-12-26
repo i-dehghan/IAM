@@ -16,6 +16,7 @@ import helmet from "helmet";
 import { resolve } from "node:path";
 import type { Request, Response } from "express";
 import { Database } from "./platform/db.js";
+import { LoginUiPolicy } from "./protocol/login-ui.js";
 import { OidcService } from "./protocol/service.js";
 import { PersistenceModule } from "./platform/module.js";
 import { ProtocolModule } from "./protocol/module.js";
@@ -102,6 +103,7 @@ export async function createApp() {
       strictTransportSecurity: config.production,
     }),
   );
+  server.use(app.get(LoginUiPolicy).cors());
   server.use(express.json({ limit: "32kb" }));
   server.use(
     "/assets",

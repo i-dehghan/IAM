@@ -1,0 +1,668 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "IAM Login Interaction API",
+    "version": "1.0.0",
+    "description": "Use OIDC Authorization Code + PKCE to initiate a browser interaction. Only trusted, operator-approved same-site renderers may call interaction endpoints across origins. Cookie is set by the IdP, not created by consumers; no password grant or direct credential-to-token endpoint."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/interaction/{uid}/api/v1/details": {
+      "get": {
+        "summary": "Read the pending OIDC interaction",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "interactionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful interaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "uid": {
+                      "type": "string"
+                    },
+                    "apiVersion": {
+                      "type": "string"
+                    },
+                    "clientId": {
+                      "type": "string"
+                    },
+                    "client": {
+                      "type": "string"
+                    },
+                    "prompt": {
+                      "type": "string",
+                      "enum": ["login", "consent"]
+                    },
+                    "scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "otpEnabled": {
+                      "type": "boolean"
+                    },
+                    "googleEnabled": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired interaction"
+          },
+          "401": {
+            "description": "Invalid credentials or OTP"
+          },
+          "403": {
+            "description": "Origin or application access denied"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        }
+      }
+    },
+    "/interaction/{uid}/api/v1/password": {
+      "post": {
+        "summary": "Authenticate with username, email or mobile plus password",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "interactionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful interaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "redirect": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired interaction"
+          },
+          "401": {
+            "description": "Invalid credentials or OTP"
+          },
+          "403": {
+            "description": "Origin or application access denied"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "identifier": {
+                    "type": "string",
+                    "maxLength": 254
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 256
+                  }
+                },
+                "required": ["identifier", "password"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/interaction/{uid}/api/v1/otp/request": {
+      "post": {
+        "summary": "Request an OTP; response never contains the code",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "interactionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful interaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired interaction"
+          },
+          "401": {
+            "description": "Invalid credentials or OTP"
+          },
+          "403": {
+            "description": "Origin or application access denied"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mobile": {
+                    "type": "string",
+                    "maxLength": 25
+                  }
+                },
+                "required": ["mobile"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/interaction/{uid}/api/v1/otp/verify": {
+      "post": {
+        "summary": "Verify manually entered six-digit OTP",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "interactionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful interaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "redirect": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired interaction"
+          },
+          "401": {
+            "description": "Invalid credentials or OTP"
+          },
+          "403": {
+            "description": "Origin or application access denied"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                },
+                "required": ["code"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/interaction/{uid}/api/v1/google": {
+      "post": {
+        "summary": "Begin Google federation (browser navigation required)",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "interactionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful interaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "redirect": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired interaction"
+          },
+          "401": {
+            "description": "Invalid credentials or OTP"
+          },
+          "403": {
+            "description": "Origin or application access denied"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/interaction/{uid}/api/v1/consent": {
+      "post": {
+        "summary": "Accept or reject requested scopes",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "interactionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful interaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "redirect": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired interaction"
+          },
+          "401": {
+            "description": "Invalid credentials or OTP"
+          },
+          "403": {
+            "description": "Origin or application access denied"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "accept": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["accept"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/interaction/{uid}/api/v1/cancel": {
+      "post": {
+        "summary": "Cancel the current login interaction",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "interactionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful interaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "redirect": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired interaction"
+          },
+          "401": {
+            "description": "Invalid credentials or OTP"
+          },
+          "403": {
+            "description": "Origin or application access denied"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/config": {
+      "get": {
+        "summary": "Discover IAM login API contract",
+        "responses": {
+          "200": {
+            "description": "Public metadata"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org}/applications/{app}/login-ui": {
+      "patch": {
+        "summary": "Platform administrator selects an operator-approved same-site renderer",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "origin": {
+                    "type": ["string", "null"],
+                    "description": "Exact pre-approved origin; null restores default IAM UI"
+                  }
+                },
+                "required": ["origin"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Configuration stored"
+          },
+          "400": {
+            "description": "Untrusted origin"
+          },
+          "403": {
+            "description": "Platform administrator required"
+          },
+          "404": {
+            "description": "Application not found"
+          }
+        }
+      }
+    },
+    "/api/v1/access/me": {
+      "get": {
+        "summary": "Resolve permissions for the requesting product token",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current permissions"
+          },
+          "401": {
+            "description": "Invalid token"
+          },
+          "403": {
+            "description": "Wrong client type"
+          }
+        }
+      }
+    },
+    "/api/v1/access/check": {
+      "post": {
+        "summary": "Evaluate one permission for the calling product",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "permission": {
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                },
+                "required": ["permission"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid token"
+          },
+          "403": {
+            "description": "Wrong client type"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "interactionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "_interaction",
+        "description": "Signed browser interaction cookie plus its signature; established by IAM redirect, never synthesized."
+      },
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque"
+      }
+    }
+  }
+}

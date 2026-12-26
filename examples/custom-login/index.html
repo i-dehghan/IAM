@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Custom product login</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main>
+      <p class="brand">PARTNER PRODUCT</p>
+      <h1>Sign in to your account</h1>
+      <p id="product">Connecting to IAM…</p>
+      <p id="error" role="alert"></p>
+      <form id="password" hidden>
+        <label
+          >Username, email or mobile<input
+            id="identifier"
+            autocomplete="username"
+            required /></label
+        ><label
+          >Password<input
+            id="password-value"
+            type="password"
+            autocomplete="current-password"
+            required /></label
+        ><button>Sign in</button>
+      </form>
+      <form id="otp-request" hidden>
+        <label>Mobile<input id="mobile" autocomplete="tel" required /></label
+        ><button>Send code</button>
+      </form>
+      <form id="otp-verify" hidden>
+        <label
+          >Verification code<input
+            id="otp-code"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            required /></label
+        ><button>Verify code</button>
+      </form>
+      <section id="consent" hidden>
+        <h2>Allow product access?</h2>
+        <p id="scopes"></p>
+        <button id="accept">Allow</button
+        ><button id="decline" class="secondary">Decline</button>
+      </section>
+      <button id="otp-switch" class="secondary" hidden>Use SMS instead</button
+      ><button id="google" class="secondary" hidden>Continue with Google</button
+      ><button id="cancel" class="secondary" hidden>Cancel sign-in</button>
+      <p class="footnote">
+        IAM owns authentication. This independent renderer only presents the
+        interaction API.
+      </p>
+    </main>
+    <script type="module" src="/login.js"></script>
+  </body>
+</html>

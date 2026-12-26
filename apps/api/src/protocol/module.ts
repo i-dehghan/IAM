@@ -2,11 +2,13 @@ import { Module } from "@nestjs/common";
 import { PersistenceModule } from "../platform/module.js";
 import { IdentityModule } from "../identity/module.js";
 import { OidcService } from "./service.js";
+import { LoginUiPolicy } from "./login-ui.js";
+import { AuthDiscoveryController } from "./discovery.js";
 import { InteractionController } from "./interaction.js";
 @Module({
   imports: [PersistenceModule, IdentityModule],
-  providers: [OidcService],
-  controllers: [InteractionController],
-  exports: [OidcService],
+  providers: [OidcService, LoginUiPolicy],
+  controllers: [InteractionController, AuthDiscoveryController],
+  exports: [OidcService, LoginUiPolicy],
 })
 export class ProtocolModule {}

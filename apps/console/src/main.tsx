@@ -86,7 +86,7 @@ async function json(url: string, options: RequestInit = {}) {
 }
 function Login() {
   const uid = path.split("/")[2],
-    url = "/interaction/" + encodeURIComponent(uid);
+    url = "/interaction/" + encodeURIComponent(uid) + "/api/v1";
   const [data, setData] = useState<Row>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -708,8 +708,54 @@ function Console({ user }: { user: User }) {
             )}
             <Records
               rows={apps}
-              cols={["name", "id", "redirect_uris", "enabled"]}
+              cols={[
+                "name",
+                "id",
+                "redirect_uris",
+                "login_ui_origin",
+                "enabled",
+              ]}
             />
+            {me?.platformAdmin && org && apps.length > 0 && (
+              <>
+                <h3>صفحه ورود اختصاصی محصول</h3>
+                <p>
+                  فقط Origin تأییدشده توسط مالک استقرار و هم‌سایت IAM مجاز است.
+                  فیلد خالی، صفحه ورود پیش‌فرض را بازمی‌گرداند.
+                </p>
+                <form
+                  className="form-grid"
+                  onSubmit={(e) =>
+                    form(e, (v) =>
+                      mutate(
+                        orgPath + "/applications/" + v.clientId + "/login-ui",
+                        { origin: v.origin.trim() || null },
+                        "PATCH",
+                      ),
+                    )
+                  }
+                >
+                  <label>
+                    محصول مورد اعتماد
+                    <select name="clientId" required>
+                      <option value="">انتخاب کنید</option>
+                      {apps.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <Field
+                    label="Origin رابط ورود (اختیاری)"
+                    name="origin"
+                    optional
+                    ltr
+                  />
+                  <button>ذخیره رابط ورود</button>
+                </form>
+              </>
+            )}
           </section>
         )}
         {tab === "roles" && (
@@ -926,6 +972,7 @@ const titles: Row = {
   mobile: "موبایل",
   org_admin: "مدیر سازمان",
   redirect_uris: "آدرس بازگشت",
+  login_ui_origin: "Origin رابط ورود",
   permissions: "مجوزها",
   role: "نقش",
   action: "رخداد",

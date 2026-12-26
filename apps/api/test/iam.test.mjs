@@ -19,6 +19,7 @@ else {
 process.env.IAM_TEST_DB = "memory";
 process.env.OTP_MODE = "sandbox";
 process.env.PUBLIC_ORIGIN = "http://127.0.0.1:18080";
+process.env.IAM_TRUSTED_LOGIN_UI_ORIGINS = "http://127.0.0.1:18082";
 const { provisionSecrets, config } = await import("../dist/platform/config.js");
 provisionSecrets();
 const { createApp } = await import("../dist/main.js");
@@ -268,6 +269,98 @@ test("OIDC discovery, manual password, PKCE replay, SSO, tenant and client-scope
     );
     assert.equal(adminList.status, 200);
     assert.equal(allOrgs.length, 2);
+    const loginUiPath =
+      "/api/v1/organizations/" + org + "/applications/client-a/login-ui";
+    const configure = (token, origin) =>
+      fetch(config.origin + loginUiPath, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ origin }),
+      });
+    assert.equal(
+      (
+        await configure(
+          management.tokens.access_token,
+          "http://127.0.0.1:18082",
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await configure(
+          administrator.tokens.access_token,
+          "https://attacker.example",
+        )
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await configure(
+          administrator.tokens.access_token,
+          "http://127.0.0.1:18082",
+        )
+      ).status,
+      200,
+    );
+    const customBrowser = new Browser();
+    const customVerifier = randomBytes(32).toString("base64url");
+    const customChallenge = createHash("sha256")
+      .update(customVerifier)
+      .digest("base64url");
+    const challengeResponse = await customBrowser.request(
+      auth(
+        "client-a",
+        customChallenge,
+        randomUUID(),
+        config.origin + "/client-a/callback",
+      ),
+    );
+    const customLocation = new URL(challengeResponse.headers.get("location"));
+    assert.equal(customLocation.origin, "http://127.0.0.1:18082");
+    const customApi = config.origin + customLocation.pathname + "/api/v1";
+    const preflight = (origin) =>
+      fetch(customApi + "/password", {
+        method: "OPTIONS",
+        headers: {
+          Origin: origin,
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "content-type",
+        },
+      });
+    const validPreflight = await preflight("http://127.0.0.1:18082");
+    assert.equal(validPreflight.status, 204);
+    assert.equal(
+      validPreflight.headers.get("access-control-allow-origin"),
+      "http://127.0.0.1:18082",
+    );
+    assert.equal(
+      validPreflight.headers.get("access-control-allow-credentials"),
+      "true",
+    );
+    assert.equal((await preflight("http://127.0.0.1:18083")).status, 403);
+    const missingCookie = await fetch(customApi + "/details", {
+      headers: { Origin: "http://127.0.0.1:18082" },
+    });
+    assert.equal(missingCookie.status, 400);
+    const allowedDetails = await customBrowser.request(customApi + "/details", {
+      headers: { Origin: "http://127.0.0.1:18082" },
+    });
+    assert.equal(allowedDetails.status, 200);
+    assert.equal((await allowedDetails.json()).apiVersion, "1");
+    assert.equal(
+      (await configure(administrator.tokens.access_token, null)).status,
+      200,
+    );
+    assert.equal((await preflight("http://127.0.0.1:18082")).status, 403);
+    const contract = await fetch(config.origin + "/api/v1/auth/openapi.json");
+    assert.equal(contract.status, 200);
+    assert.equal((await contract.json()).openapi, "3.1.0");
+
     const uid = randomUUID(),
       mobile = "09000000001";
     assert.equal(normalizeMobile("۰۹۰۰۰۰۰۰۰۰۱"), "+989000000001");

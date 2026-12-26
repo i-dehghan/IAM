@@ -26,6 +26,7 @@ import {
 } from "../identity/service.js";
 import { OidcService } from "../protocol/service.js";
 import { decryptCode as readSandboxCode } from "../notification/service.js";
+import { LoginUiPolicy } from "../protocol/login-ui.js";
 import { config } from "../platform/config.js";
 import {
   parse,
@@ -250,6 +251,7 @@ export class ManagementController {
     private db: Database,
     private directory: DirectoryService,
     private identities: IdentityService,
+    private loginUi: LoginUiPolicy,
   ) {}
   private oid(v: string) {
     return parse(uuid, v);
@@ -338,6 +340,32 @@ export class ManagementController {
       await audit(q, "application.created", r.principal.id, org, x.id);
     });
     return { id: x.id };
+  }
+
+  @Patch("organizations/:org/applications/:app/login-ui")
+  async configureLoginUi(
+    @Req() r: ApiRequest,
+    @Param("org") value: string,
+    @Param("app") app: string,
+    @Body() b: unknown,
+  ) {
+    const org = this.oid(value);
+    // Tenant administrators cannot delegate credential-entry UI themselves.
+    await this.directory.admin(r.principal);
+    const { origin } = parse(
+      z.object({ origin: z.string().max(300).nullable() }).strict(),
+      b,
+    );
+    this.loginUi.validateConfiguredOrigin(origin);
+    await this.db.tx(async (q) => {
+      await this.directory.app(org, app, q);
+      await q.query(
+        "UPDATE applications SET login_ui_origin=$3 WHERE organization_id=$1 AND id=$2",
+        [org, app, origin],
+      );
+      await audit(q, "application.login_ui_updated", r.principal.id, org, app);
+    });
+    return { origin };
   }
   @Get("organizations/:org/applications/:app/roles")
   async roles(

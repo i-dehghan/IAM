@@ -16,6 +16,7 @@ import { config } from "../platform/config.js";
 import { Database } from "../platform/db.js";
 import { OidcService } from "../protocol/service.js";
 import { IdentityService, audit } from "../identity/service.js";
+import { LoginUiPolicy } from "../protocol/login-ui.js";
 const issuer = "https://accounts.google.com";
 const callback = config.origin + "/federation/google/callback";
 @Injectable()
@@ -101,6 +102,7 @@ export class GoogleController {
     private provider: OidcService,
     private identities: IdentityService,
     private db: Database,
+    private loginUi: LoginUiPolicy,
   ) {}
   private async interaction(uid: string, req: Request, res: Response) {
     try {
@@ -111,14 +113,14 @@ export class GoogleController {
       throw new BadRequestException("Invalid login interaction");
     }
   }
-  @Post("interaction/:uid/google")
+  @Post(["interaction/:uid/google", "interaction/:uid/api/v1/google"])
   async begin(
     @Param("uid") uid: string,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    if (req.get("origin") !== config.origin) throw new ForbiddenException();
-    await this.interaction(uid, req, res);
+    const i = await this.interaction(uid, req, res);
+    await this.loginUi.assertRequestOrigin(req, String(i.params.client_id));
     const x = await this.google.begin(uid);
     res.cookie("iam_google_state", x.state, {
       httpOnly: true,

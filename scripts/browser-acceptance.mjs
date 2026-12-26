@@ -1,3 +1,4 @@
+import { createRenderer } from "../examples/custom-login/server.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
@@ -10,6 +11,7 @@ process.env.IAM_TEST_DB = "memory";
 delete process.env.DATABASE_URL;
 process.env.OTP_MODE = "sandbox";
 process.env.PUBLIC_ORIGIN = "http://127.0.0.1:18081";
+process.env.IAM_TRUSTED_LOGIN_UI_ORIGINS = "http://127.0.0.1:18082";
 const { provisionSecrets, config } =
   await import("../apps/api/dist/platform/config.js");
 provisionSecrets();
@@ -64,6 +66,8 @@ for (const client of ["client-a", "client-b"])
   );
 const out = resolve(process.env.IAM_BROWSER_ARTIFACTS ?? "browser-artifacts");
 mkdirSync(out, { recursive: true });
+const renderer = createRenderer(config.origin);
+await new Promise((r) => renderer.listen(18082, "127.0.0.1", r));
 let browser;
 try {
   browser = await chromium.launch({
@@ -144,11 +148,50 @@ try {
     path: join(out, "client-b-sso.png"),
     fullPage: true,
   });
+  // Independent UI served from a second HTTP origin, same-site and approved.
+  await db.query("UPDATE applications SET login_ui_origin=$2 WHERE id=$1", [
+    "client-a",
+    "http://127.0.0.1:18082",
+  ]);
+  const customContext = await browser.newContext({
+    viewport: { width: 950, height: 750 },
+  });
+  const customPage = await customContext.newPage();
+  await customPage.goto(config.origin + "/client-a");
+  await customPage.getByRole("button", { name: "ورود یکپارچه" }).click();
+  await customPage
+    .getByRole("heading", { name: "Sign in to your account" })
+    .waitFor();
+  assert.equal(new URL(customPage.url()).origin, "http://127.0.0.1:18082");
+  await customPage.getByLabel("Username, email or mobile").fill("member");
+  await customPage.screenshot({
+    path: join(out, "custom-login.png"),
+    fullPage: true,
+  });
+  await customPage.getByLabel("Password", { exact: true }).fill(pass);
+  await customPage
+    .getByRole("button", { name: "Sign in", exact: true })
+    .click();
+  await customPage.getByRole("button", { name: "Allow", exact: true }).click();
+  await customPage
+    .getByRole("heading", { name: "ورود یکپارچه موفق بود" })
+    .waitFor();
+  await customPage.goto(config.origin + "/client-b");
+  await customPage.getByRole("button", { name: "ورود یکپارچه" }).click();
+  await customPage.getByRole("button", { name: "تأیید و ادامه" }).click();
+  await customPage
+    .getByRole("heading", { name: "ورود یکپارچه موفق بود" })
+    .waitFor();
+  await customContext.close();
+  console.log(
+    "Independent custom renderer used versioned API and preserved SSO.",
+  );
   console.log(
     "Browser acceptance passed: admin login, user navigation, sandbox inbox, SSO across two distinct clients.",
   );
 } finally {
   await browser?.close();
+  await new Promise((r) => renderer.close(r));
   await app.close();
   rmSync(temp, { recursive: true, force: true });
 }

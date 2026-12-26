@@ -10,7 +10,11 @@ rotation, per-client token checks, server-side membership and permissions,
 strict DTO validation, salted scrypt passwords, persisted throttles, one-use
 six-digit OTP hashes with expiry and attempt limit, sandbox-only encrypted test
 OTP inbox restricted to platform admins, manual input, Google state/nonce/PKCE
-and explicit immutable-subject linking.
+and explicit immutable-subject linking. Custom renderers require an exact
+operator-approved same-site origin and platform-admin assignment; third-party
+clients use OIDC redirects and are not given unrestricted credential-entry APIs.
+External trusted UI code can observe typed credentials, so deploy it only on
+a controlled origin after security review.
 
 Remaining gates:
 

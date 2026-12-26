@@ -14,12 +14,14 @@ import { z } from "zod";
 import { config } from "../platform/config.js";
 import { OidcService } from "../protocol/service.js";
 import { IdentityService } from "../identity/service.js";
+import { LoginUiPolicy } from "./login-ui.js";
 import { parse } from "../platform/validation.js";
 @Controller("interaction")
 export class InteractionController {
   constructor(
     private oidc: OidcService,
     private identity: IdentityService,
+    private loginUi: LoginUiPolicy,
   ) {}
   private async details(uid: string, req: Request, res: Response) {
     try {
@@ -30,22 +32,25 @@ export class InteractionController {
       throw new BadRequestException("Login request expired");
     }
   }
-  private sameOrigin(req: Request) {
-    if (req.get("origin") !== config.origin)
-      throw new ForbiddenException("Invalid origin");
-  }
-  @Get(":uid/details")
+  @Get([":uid/details", ":uid/api/v1/details"])
   async get(
     @Param("uid") uid: string,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const i = await this.details(uid, req, res);
+    await this.loginUi.assertRequestOrigin(
+      req,
+      String(i.params.client_id),
+      false,
+    );
     const client = await this.oidc.provider.Client.find(
       String(i.params.client_id),
     );
     return {
       uid,
+      apiVersion: "1",
+      clientId: String(i.params.client_id),
       prompt: i.prompt.name,
       client: client?.clientName ?? String(i.params.client_id),
       scopes: String(i.params.scope ?? "").split(" "),
@@ -53,15 +58,15 @@ export class InteractionController {
       googleEnabled: config.googleEnabled,
     };
   }
-  @Post(":uid/password")
+  @Post([":uid/password", ":uid/api/v1/password"])
   async password(
     @Param("uid") uid: string,
     @Body() body: unknown,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    this.sameOrigin(req);
     const i = await this.details(uid, req, res);
+    await this.loginUi.assertRequestOrigin(req, String(i.params.client_id));
     if (i.prompt.name !== "login")
       throw new BadRequestException("Wrong interaction");
     const input = parse(
@@ -88,15 +93,15 @@ export class InteractionController {
       ),
     };
   }
-  @Post(":uid/otp/request")
+  @Post([":uid/otp/request", ":uid/api/v1/otp/request"])
   async requestOtp(
     @Param("uid") uid: string,
     @Body() body: unknown,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    this.sameOrigin(req);
     const i = await this.details(uid, req, res);
+    await this.loginUi.assertRequestOrigin(req, String(i.params.client_id));
     if (i.prompt.name !== "login")
       throw new BadRequestException("Wrong interaction");
     const { mobile } = parse(
@@ -112,15 +117,15 @@ export class InteractionController {
     );
     return { accepted: true };
   }
-  @Post(":uid/otp/verify")
+  @Post([":uid/otp/verify", ":uid/api/v1/otp/verify"])
   async verify(
     @Param("uid") uid: string,
     @Body() body: unknown,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    this.sameOrigin(req);
     const i = await this.details(uid, req, res);
+    await this.loginUi.assertRequestOrigin(req, String(i.params.client_id));
     if (i.prompt.name !== "login")
       throw new BadRequestException("Wrong interaction");
     const { code } = parse(
@@ -142,15 +147,15 @@ export class InteractionController {
       ),
     };
   }
-  @Post(":uid/consent")
+  @Post([":uid/consent", ":uid/api/v1/consent"])
   async consent(
     @Param("uid") uid: string,
     @Body() body: unknown,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    this.sameOrigin(req);
     const i = await this.details(uid, req, res);
+    await this.loginUi.assertRequestOrigin(req, String(i.params.client_id));
     if (i.prompt.name !== "consent")
       throw new BadRequestException("Wrong interaction");
     const { accept } = parse(z.object({ accept: z.boolean() }).strict(), body);
@@ -184,6 +189,24 @@ export class InteractionController {
         res,
         { consent: { grantId } },
         { mergeWithLastSubmission: true },
+      ),
+    };
+  }
+
+  @Post(":uid/api/v1/cancel")
+  async cancel(
+    @Param("uid") uid: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const i = await this.details(uid, req, res);
+    await this.loginUi.assertRequestOrigin(req, String(i.params.client_id));
+    return {
+      redirect: await this.oidc.provider.interactionResult(
+        req,
+        res,
+        { error: "access_denied", error_description: "Login cancelled" },
+        { mergeWithLastSubmission: false },
       ),
     };
   }

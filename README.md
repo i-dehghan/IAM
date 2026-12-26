@@ -4,7 +4,7 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.1.0 – development foundation. Not approved for production.**
+**0.2.0 – development foundation with custom login API. Not approved for production.**
 
 ## Run locally (Windows / Linux / macOS)
 
@@ -85,3 +85,13 @@ npm run test:browser
 
 See [architecture decision](docs/adr/0001-service-boundaries.md),
 [project state](PROJECT_STATE.md), [security gates](docs/SECURITY.md).
+
+## Custom login UI integration
+
+Use the versioned interaction API to build an independent trusted login design.
+The operator approves an exact same-site renderer origin; a platform admin
+selects it per product. A runnable independent HTML/CSS/JavaScript sample is
+provided via `npm run example:login`. No ROPC or direct password-to-token
+endpoint is introduced. See [integration guide (FA)](docs/api/CUSTOM_LOGIN_FA.md),
+[OpenAPI JSON](docs/api/login-v1.openapi.json) and
+`GET /api/v1/auth/config` on your issuer.
