@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0 — tenant-bound SSO authentication realm
+
+- Bind the verified login realm to the actual signed browser session identifier, session UID and account. Same-tenant SSO only; cross-tenant and platform-to-product transfers require fresh authentication, silent requests fail with login_required.
+- Legacy browser sessions without a realm binding reauthenticate; expiry, rotation, logout and membership revocation invalidate matching binding.
+- Product access tokens remain app-scoped even within a tenant; no cross-tenant credentials, tokens or local session reuse. Independent same/different tenant acceptance scenarios.
+
 ## 0.11.0 — independent Laravel relying party
 
 - Laravel 13 example with locked OIDC and Composer dependencies; confidential authorization-code + PKCE, strict state/nonce/issuer/audience/expiry and RS256 JWKS validation.

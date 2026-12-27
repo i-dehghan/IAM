@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { decodeJwt } from "jose";
 const mixed =
   process.argv.includes("--laravel") || process.env.IMBRIA_TEST_LARAVEL === "1";
+const crossTenant = process.argv.includes("--cross-tenant");
 const tmp = mkdtempSync(join(tmpdir(), "imbria-products-"));
 const central = "http://127.0.0.1:18085";
 const a = "http://127.0.0.1:18086",
@@ -72,6 +73,7 @@ try {
   await app.listen(18085, "127.0.0.1");
   const db = app.get(Database),
     org = randomUUID(),
+    otherOrg = crossTenant ? randomUUID() : org,
     subject = randomUUID(),
     pass = randomBytes(24).toString("base64url");
   await db.query(
@@ -86,9 +88,20 @@ try {
     "INSERT INTO memberships(organization_id,identity_id) VALUES($1,$2)",
     [org, subject],
   );
+  if (crossTenant) {
+    await db.query(
+      "INSERT INTO organizations(id,slug,name) VALUES($1,'external-other','Other tenant')",
+      [otherOrg],
+    );
+    await db.query(
+      "INSERT INTO memberships(organization_id,identity_id) VALUES($1,$2)",
+      [otherOrg, subject],
+    );
+  }
   const products = [
     {
       id: "product-orders",
+      organization: org,
       origin: a,
       port: "18086",
       permission: "orders.read",
@@ -97,6 +110,7 @@ try {
     },
     {
       id: "product-support",
+      organization: otherOrg,
       origin: b,
       port: "18087",
       permission: "tickets.read",
@@ -110,7 +124,7 @@ try {
       "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext) VALUES($1,$2,$3,$4,$5,'confidential',$6)",
       [
         p.id,
-        org,
+        p.organization,
         p.id,
         JSON.stringify([p.origin + "/callback"]),
         JSON.stringify([p.origin]),
@@ -148,7 +162,7 @@ try {
           PRODUCT_ORIGIN: p.origin,
           PORT: p.port,
           IMBRIA_ISSUER: central + "/oidc",
-          IMBRIA_ORGANIZATION_ID: org,
+          IMBRIA_ORGANIZATION_ID: p.organization,
           IMBRIA_CLIENT_ID: p.id,
           IMBRIA_CLIENT_SECRET: credential.secret,
           PRODUCT_SIGNING_KEY: randomBytes(32).toString("base64url"),
@@ -201,6 +215,7 @@ try {
     );
   }
   const browser = new Browser();
+  let currentUsername = "external";
   const login = async (origin) => {
     let response = await browser.fetch(origin + "/login"),
       prompted = false,
@@ -226,7 +241,7 @@ try {
         const r = await browser.json(
           u.href + "/api/v1/" + (d.prompt === "login" ? "password" : "consent"),
           d.prompt === "login"
-            ? { identifier: "external", password: pass }
+            ? { identifier: currentUsername, password: pass }
             : { accept: true },
         );
         assert.equal(r.status, 201, await r.clone().text());
@@ -277,10 +292,12 @@ try {
   const bFirst = await login(b);
   assert.equal(
     bFirst.prompted,
-    false,
-    "central SSO should skip second credential prompt",
+    crossTenant,
+    "Only same-tenant SSO may skip the second credential prompt",
   );
   assert.equal(bFirst.profile.identity.subject, subject);
+  assert.equal(aFirst.profile.identity.organizationId, org);
+  assert.equal(bFirst.profile.identity.organizationId, otherOrg);
   assert.notEqual(bFirst.profile.localUserId, aFirst.profile.localUserId);
   assert.ok(!("mobile" in bFirst.profile.identity));
   assert.deepEqual(bFirst.profile.identity.permissions, ["tickets.read"]);
@@ -378,8 +395,9 @@ try {
     "UPDATE identities SET username='external-updated',mobile='+989000000002' WHERE id=$1",
     [subject],
   );
+  currentUsername = "external-updated";
   const aSecond = await login(a);
-  assert.equal(aSecond.prompted, false);
+  assert.equal(aSecond.prompted, crossTenant);
   assert.equal(aSecond.profile.localUserId, aFirst.profile.localUserId);
   assert.equal(aSecond.profile.identity.username, "external-updated");
   assert.equal(aSecond.profile.identity.mobile, "+989000000002");
@@ -397,7 +415,7 @@ try {
       200,
     );
     const changed = await login(b);
-    assert.equal(changed.prompted, false);
+    assert.equal(changed.prompted, crossTenant);
     assert.equal(changed.profile.localUserId, bFirst.profile.localUserId);
     assert.equal(changed.profile.identity.username, "external-updated");
     assert.ok(!("mobile" in changed.profile.identity));
@@ -408,7 +426,7 @@ try {
     const rows = local.prepare("SELECT * FROM users").all();
     assert.equal(rows.length, 1);
     assert.equal(rows[0].identity_subject, subject);
-    assert.equal(rows[0].organization_id, org);
+    assert.equal(rows[0].organization_id, p.organization);
     assert.ok(!("password" in rows[0]) && !("access_token" in rows[0]));
     assert.equal(
       rows[0].mobile,
@@ -436,11 +454,17 @@ try {
   }
   // Revoked membership is authoritative irrespective of signed local session expiry.
   await db.query(
-    "UPDATE memberships SET enabled=false WHERE identity_id=$1 AND organization_id=$2",
-    [subject, org],
+    "UPDATE memberships SET enabled=false WHERE identity_id=$1 AND organization_id IN ($2,$3)",
+    [subject, org, otherOrg],
   );
   assert.equal((await browser.fetch(a + "/api/me")).status, 401);
   assert.equal((await browser.fetch(b + "/api/me")).status, 401);
+  console.log(
+    "Tenant mode: " +
+      (crossTenant
+        ? "different tenants (fresh authentication)"
+        : "same tenant (SSO)"),
+  );
   console.log(
     (mixed
       ? "Independent NestJS + Laravel products"

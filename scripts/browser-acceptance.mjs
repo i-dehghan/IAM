@@ -334,6 +334,10 @@ try {
 
   await page.goto(config.origin + "/client-a");
   await page.getByRole("button", { name: "ورود یکپارچه" }).click();
+  // Console/Developer platform realm is not a product tenant login.
+  await page.getByLabel("نام کاربری، ایمیل یا شماره موبایل").fill("admin");
+  await page.getByLabel("رمز عبور", { exact: true }).fill(pass);
+  await page.getByRole("button", { name: "ورود", exact: true }).click();
   await page.getByRole("button", { name: "تأیید و ادامه" }).click();
   await page.getByRole("heading", { name: "ورود یکپارچه موفق بود" }).waitFor();
   await page.goto(config.origin + "/client-b");

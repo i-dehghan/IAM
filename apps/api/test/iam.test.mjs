@@ -438,6 +438,100 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       second.tokens.access_token,
     );
     assert.equal(denied.status, 403);
+    // A user can be a member of two tenants, but membership is NOT proof
+    // of authentication in the other tenant. SSO only follows a verified
+    // tenant-bound central browser session; each token remains app-specific.
+    const realmUser = randomUUID();
+    await db.query(
+      "INSERT INTO identities(id,email,username,name,password_hash) VALUES($1,'realm-member@example.test','realm-member','Realm Member',$2)",
+      [realmUser, hash],
+    );
+    await db.query(
+      "INSERT INTO memberships(organization_id,identity_id,org_admin) VALUES($1,$3,true),($2,$3,false)",
+      [org, org2, realmUser],
+    );
+    const realmBrowser = new Browser();
+    const realmA = await login(realmBrowser, "client-a", "realm-member");
+    assert.equal(realmA.prompted, true);
+    const realmB = await login(realmBrowser, "client-b", "realm-member");
+    assert.equal(realmB.prompted, false);
+    const silent = async (client, idTokenHint) => {
+      const callback = config.origin + "/" + client + "/callback";
+      const v = randomBytes(32).toString("base64url"),
+        challenge = createHash("sha256").update(v).digest("base64url"),
+        state = randomUUID();
+      const r = await realmBrowser.request(
+        auth(client, challenge, state, callback) +
+          "&prompt=none" +
+          (idTokenHint
+            ? "&id_token_hint=" + encodeURIComponent(idTokenHint)
+            : ""),
+      );
+      const redirect = new URL(r.headers.get("location"), config.origin);
+      assert.equal(redirect.origin + redirect.pathname, callback);
+      assert.equal(redirect.searchParams.get("state"), state);
+      return redirect.searchParams;
+    };
+    assert.equal((await silent("client-a")).has("code"), true);
+    const crossSilent = await silent("client-c");
+    assert.equal(crossSilent.get("error"), "login_required");
+    assert.equal(crossSilent.has("code"), false);
+    const crossHint = await silent("client-c", realmA.tokens.id_token);
+    assert.ok(crossHint.has("error"));
+    assert.equal(crossHint.has("code"), false);
+    const realmC = await login(realmBrowser, "client-c", "realm-member");
+    assert.equal(realmC.prompted, true);
+    assert.equal((await silent("client-c")).has("code"), true);
+    assert.equal((await silent("client-a")).get("error"), "login_required");
+    const [, originalProfile] = await realmBrowser.json(
+      "/api/v1/profile",
+      undefined,
+      realmA.tokens.access_token,
+    );
+    const [, secondTenantProfile] = await realmBrowser.json(
+      "/api/v1/profile",
+      undefined,
+      realmC.tokens.access_token,
+    );
+    assert.equal(originalProfile.organizationId, org);
+    assert.equal(originalProfile.application, "client-a");
+    assert.equal(secondTenantProfile.organizationId, org2);
+    assert.equal(secondTenantProfile.application, "client-c");
+    assert.equal(secondTenantProfile.subject, realmUser);
+    assert.deepEqual(secondTenantProfile.permissions, []);
+    const returned = await login(realmBrowser, "client-a", "realm-member");
+    assert.equal(returned.prompted, true);
+    assert.equal(
+      (await login(realmBrowser, "client-b", "realm-member")).prompted,
+      false,
+    );
+    // Existing cookies from an upgrade without realm binding fail closed.
+    const sessionId = realmBrowser.cookies.get("_session");
+    assert.ok(sessionId);
+    assert.equal(
+      (
+        await db.query(
+          "DELETE FROM oidc_records WHERE model='ImbriaTenantSession' AND id=$1 RETURNING id",
+          [sessionId],
+        )
+      ).length,
+      1,
+    );
+    assert.equal((await silent("client-a")).get("error"), "login_required");
+    assert.equal(
+      (await login(realmBrowser, "client-a", "realm-member")).prompted,
+      true,
+    );
+    // Portal sessions are not tenant product sessions.
+    assert.equal(
+      (await login(realmBrowser, "imbria-console", "realm-member")).prompted,
+      true,
+    );
+    assert.equal((await silent("client-a")).get("error"), "login_required");
+    assert.equal(
+      (await login(realmBrowser, "client-a", "realm-member")).prompted,
+      true,
+    );
     const consoleBrowser = new Browser(),
       management = await login(consoleBrowser, "imbria-console");
     assert.equal(
@@ -479,6 +573,27 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     );
     assert.equal(adminList.status, 200);
     assert.equal(allOrgs.length, 2);
+    // Revoking and re-granting membership must not resurrect a previous
+    // tenant-bound browser authentication proof.
+    const membershipPath =
+      "/api/v1/organizations/" + org + "/users/" + realmUser;
+    for (const enabled of [false, true]) {
+      const r = await adminBrowser.request(membershipPath, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          origin: config.origin,
+          authorization: "Bearer " + administrator.tokens.access_token,
+        },
+        body: JSON.stringify({ enabled }),
+      });
+      assert.equal(r.status, 200, await r.text());
+    }
+    assert.equal((await silent("client-a")).get("error"), "login_required");
+    assert.equal(
+      (await login(realmBrowser, "client-a", "realm-member")).prompted,
+      true,
+    );
     // Separate Developer Portal is scoped only to enabled organization-admin membership.
     const developerBrowser = new Browser();
     const developer = await login(developerBrowser, "imbria-developer");

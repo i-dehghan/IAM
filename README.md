@@ -4,7 +4,9 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.11.0 – independent NestJS and Laravel relying-party integration on the product identity contract. Not approved for production.**
+**0.12.0 – tenant-bound SSO, independent NestJS and Laravel relying parties. Not approved for production.**
+
+SSO only within the same tenant (organizationId); different tenant requires fresh authentication. Even same-tenant clients must obtain their own tokens.
 
 [Independent Laravel product example (FA)](examples/laravel-product/README.md) — install its locked Composer dependencies, then run `npm run test:laravel` after the core build.
 

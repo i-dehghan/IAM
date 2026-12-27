@@ -199,7 +199,7 @@ export class DirectoryService {
       if (!r.length) throw new NotFoundException();
       if (!enabled) {
         await q.query(
-          "DELETE FROM oidc_records WHERE payload->>'accountId'=$2 AND (payload->>'clientId' IN (SELECT id FROM applications WHERE organization_id=$1) OR payload->>'clientId'='imbria-console')",
+          "DELETE FROM oidc_records WHERE payload->>'accountId'=$2 AND (payload->>'clientId' IN (SELECT id FROM applications WHERE organization_id=$1) OR payload->>'clientId'='imbria-console' OR (model='ImbriaTenantSession' AND payload->>'realm'='tenant:'||$1::text))",
           [org, id],
         );
       }

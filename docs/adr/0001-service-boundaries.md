@@ -47,6 +47,18 @@ resource checks remain the application's responsibility. Control-plane
 administrators have explicitly separate authority; tenant administrators
 never get platform privileges merely by membership.
 
+## Tenant-bound browser authentication (0.12.0)
+
+The shared issuer is not a shared cross-tenant login. The login interaction
+policy permits silent SSO only for the same registered organization realm;
+other tenants and the platform portal realm require fresh authentication.
+The signed browser session record identifier, session UID and account are bound
+server-side to the verified login realm in expiring OIDC records; consent or
+client-provided parameters cannot change it. Legacy cookies have no valid realm
+binding. Client tokens and product-local sessions remain independent, even
+within the same tenant. Existing product/tenant membership and permission
+checks still apply, including live denial and revocation.
+
 ## Alternatives and rationale
 
 - Fully distributed from day one: independent scaling, but requires distributed

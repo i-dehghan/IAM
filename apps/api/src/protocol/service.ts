@@ -13,6 +13,11 @@ import {
   decryptClientSecret,
 } from "./client-policy.js";
 import { LoginUiPolicy } from "./login-ui.js";
+import {
+  tenantInteractionPolicy,
+  SESSION_TTL_SECONDS,
+  TENANT_SESSION_MODEL,
+} from "./tenant-sso.js";
 const consoleClient: import("oidc-provider").ClientMetadata = {
   client_id: "imbria-console",
   client_name: "Imbria Console",
@@ -103,10 +108,10 @@ export class OidcService {
           throw new errors.InvalidGrant("Grant source already consumed");
       },
       destroy: async (id: string) => {
-        await db.query("DELETE FROM oidc_records WHERE model=$1 AND id=$2", [
-          model,
-          id,
-        ]);
+        await db.query(
+          "DELETE FROM oidc_records WHERE id=$2 AND (model=$1 OR ($1='Session' AND model=$3))",
+          [model, id, TENANT_SESSION_MODEL],
+        );
       },
       revokeByGrantId: async (grantId: string) => {
         await db.query(
@@ -234,7 +239,7 @@ export class OidcService {
         AuthorizationCode: 60,
         IdToken: 300,
         RefreshToken: 3600,
-        Session: 28800,
+        Session: SESSION_TTL_SECONDS,
         Interaction: 600,
         Grant: 28800,
       },
@@ -243,6 +248,7 @@ export class OidcService {
         client.grantTypeAllowed("refresh_token") &&
         code.scopes.has("offline_access"),
       interactions: {
+        policy: tenantInteractionPolicy(db),
         url: async (ctx, interaction) => {
           const origin = await loginUi.originForClient(
             String(ctx.oidc.client?.clientId ?? ""),

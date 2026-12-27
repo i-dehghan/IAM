@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.11.0, independent NestJS and Laravel relying-party examples, built on the product identity contract.
+Version: 0.12.0, tenant-bound SSO and independent relying-party examples.
 Independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -257,3 +257,32 @@ Independent repository; no production deployment or real SMS sent.
 - Remaining operator-dependent: real Google/SMS/SMTP configurations and
   provider acceptance, production secret provisioning, security/load, HA and
   deployment. No central schema migrations or production rollout.
+
+
+## 0.12.0 — tenant-bound SSO authentication
+
+- 0.11.0 exact commit c03330f fully green in all six CI jobs, run 52075231640.
+- Product client tenant resolved from active registered organization
+  (organizationId = tenant_id). Standard oidc-provider login interaction
+  policy requires fresh authentication when requested realm is different from
+  the verified browser login realm. Silent cross-tenant requests return
+  login_required; same tenant allows SSO but each client obtains its own tokens.
+  Platform portals remain a separate trust realm.
+- Server-side expiring ImbriaTenantSession records keyed by signed session
+  cookie identifier, with session UID and account checks. Only successful
+  login interactions can establish a realm; merged consent cannot. Session
+  rotation preserves binding for the same realm, logout destroys it and
+  member disable deletes affected tenant bindings. Existing unbound cookies
+  reauthenticate. No destructive migration or new table.
+- Existing application-specific permission and profile SDK checks still
+  enforce client/tenant/subject match. Other product-issued tokens cannot
+  prove login in another tenant; valid prior client tokens remain limited to
+  their original application and current membership.
+- Actual local production build, HTTP regression (same-tenant SSO, cross-tenant
+  prompt=none and foreign ID token hint denied, switch-back, legacy cookie,
+  portal/product boundary, membership revoke/re-grant), full Chromium flow,
+  independent two-Nest and mixed Nest/Laravel runtime tests in both same and
+  different tenant modes all passed. In distinct-tenant mode even dual-member
+  user was prompted for credentials and retained distinct local IDs/tokens.
+  Hosted CI pending at push. Production and live providers remain dependent
+  on authorized infrastructure and configuration.
