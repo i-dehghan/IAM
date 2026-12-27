@@ -99,5 +99,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: "8.4"
+          extensions: curl, mbstring, pdo_sqlite, sqlite3, openssl, dom
+          tools: composer:v2
+          coverage: none
       - run: php -v && php -l packages/sdk-laravel/src/IamClient.php && php -l packages/sdk-laravel/src/ImbriaClient.php
       - run: composer validate --no-check-publish packages/sdk-laravel/composer.json
+      - run: composer validate --no-check-publish --working-dir=examples/laravel-product
+      - run: composer install --working-dir=examples/laravel-product --no-dev --no-interaction --no-scripts --prefer-dist
+      - run: composer audit --working-dir=examples/laravel-product --no-dev
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:laravel

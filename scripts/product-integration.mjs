@@ -7,6 +7,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { decodeJwt } from "jose";
+const mixed =
+  process.argv.includes("--laravel") || process.env.IMBRIA_TEST_LARAVEL === "1";
 const tmp = mkdtempSync(join(tmpdir(), "imbria-products-"));
 const central = "http://127.0.0.1:18085";
 const a = "http://127.0.0.1:18086",
@@ -54,12 +56,13 @@ class Browser {
     }
     return r;
   }
-  async json(url, body) {
+  async json(url, body, extraHeaders = {}) {
     return await this.fetch(url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         origin: new URL(url).origin,
+        ...extraHeaders,
       },
       body: JSON.stringify(body),
     });
@@ -131,10 +134,15 @@ try {
       "INSERT INTO assignments(identity_id,role_id) VALUES($1,$2)",
       [subject, role],
     );
+    const laravel = mixed && p.id === "product-support";
+    const runtime = join(tmp, "laravel-runtime");
     const child = spawn(
-      process.execPath,
-      [resolve("examples/nest-product/dist/main.js")],
+      laravel ? process.env.IMBRIA_PHP_EXECUTABLE || "php" : process.execPath,
+      laravel
+        ? ["-S", "127.0.0.1:" + p.port, "-t", "public", "public/index.php"]
+        : [resolve("examples/nest-product/dist/main.js")],
       {
+        ...(laravel ? { cwd: resolve("examples/laravel-product") } : {}),
         env: {
           ...process.env,
           PRODUCT_ORIGIN: p.origin,
@@ -147,6 +155,18 @@ try {
           PRODUCT_SCOPE: p.scope,
           PRODUCT_PERMISSION: p.permission,
           PRODUCT_DB_PATH: p.file,
+          ...(laravel
+            ? {
+                APP_ENV: "local",
+                APP_KEY: "base64:" + randomBytes(32).toString("base64"),
+                PRODUCT_RUNTIME_DIR: runtime,
+                APP_SERVICES_CACHE: join(tmp, "services.php"),
+                APP_PACKAGES_CACHE: join(tmp, "packages.php"),
+                APP_CONFIG_CACHE: join(tmp, "config.php"),
+                APP_ROUTES_CACHE: join(tmp, "routes.php"),
+                APP_EVENTS_CACHE: join(tmp, "events.php"),
+              }
+            : {}),
         },
         stdio: ["ignore", "ignore", "pipe"],
       },
@@ -172,7 +192,13 @@ try {
       } catch {}
       await new Promise((r) => setTimeout(r, 200));
     }
-    assert.ok(ready, "product startup timeout");
+    assert.ok(
+      ready,
+      "product startup timeout " +
+        diagnostics
+          .slice(0, 2000)
+          .replace(/[^\n]*authorization[^\n]*/gi, "[redacted]"),
+    );
   }
   const browser = new Browser();
   const login = async (origin) => {
@@ -241,6 +267,13 @@ try {
     401,
   );
 
+  if (mixed) {
+    await browser.fetch(b + "/login");
+    assert.equal(
+      (await browser.fetch(b + "/callback?state=wrong&code=fake")).status,
+      400,
+    );
+  }
   const bFirst = await login(b);
   assert.equal(
     bFirst.prompted,
@@ -254,13 +287,81 @@ try {
   assert.equal((await browser.fetch(b + "/api/protected")).status, 200);
   assert.equal(
     (
-      await browser.fetch(b + "/api/me", {
-        headers: { cookie: "product-support-session=" + jwtA },
+      await new Browser().fetch(b + "/api/me", {
+        headers: {
+          cookie:
+            (mixed
+              ? "laravel-rp-product-support-session="
+              : "product-support-session=") + jwtA,
+        },
       })
     ).status,
     401,
   );
 
+  if (mixed) {
+    const replay = await browser.fetch(bFirst.callback);
+    assert.equal(replay.status, 400);
+    assert.match(replay.headers.get("cache-control"), /no-store/);
+    assert.equal(replay.headers.get("referrer-policy"), "no-referrer");
+    const cookieName = "laravel-rp-product-support-session";
+    const value = browser.cookies.get(cookieName);
+    assert.ok(value);
+    assert.equal(
+      (
+        await new Browser().fetch(b + "/api/me", {
+          headers: {
+            cookie:
+              cookieName +
+              "=" +
+              (value[0] === "A" ? "B" : "A") +
+              value.slice(1),
+          },
+        })
+      ).status,
+      401,
+    );
+    assert.ok(
+      bFirst.profile.localExpiresAt <= bFirst.profile.identity.tokenExpiresAt,
+    );
+    assert.ok(
+      bFirst.profile.localExpiresAt <= Math.floor(Date.now() / 1000) + 180,
+    );
+    assert.ok(!JSON.stringify(bFirst.profile).includes("access_token"));
+    assert.equal((await browser.json(b + "/logout", {})).status, 419);
+    assert.equal(
+      (
+        await browser.json(
+          b + "/logout",
+          {},
+          { "x-csrf-token": bFirst.profile.csrfToken, origin: a },
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await browser.json(
+          b + "/logout",
+          {},
+          { "x-csrf-token": bFirst.profile.csrfToken },
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await new Browser().fetch(b + "/api/me", {
+          headers: { cookie: cookieName + "=" + value },
+        })
+      ).status,
+      401,
+    );
+    assert.equal((await browser.fetch(a + "/api/me")).status, 200);
+    const again = await login(b);
+    assert.equal(again.prompted, false);
+    assert.equal(again.profile.localUserId, bFirst.profile.localUserId);
+  }
   // Local logout does not end second product's session; re-login keeps the mapped ID.
   assert.equal((await browser.json(a + "/logout", {})).status, 201);
   assert.equal(
@@ -282,6 +383,25 @@ try {
   assert.equal(aSecond.profile.localUserId, aFirst.profile.localUserId);
   assert.equal(aSecond.profile.identity.username, "external-updated");
   assert.equal(aSecond.profile.identity.mobile, "+989000000002");
+  if (mixed) {
+    const currentB = await (await browser.fetch(b + "/api/me")).json();
+    assert.equal(currentB.identity.username, "external-updated");
+    assert.equal(
+      (
+        await browser.json(
+          b + "/logout",
+          {},
+          { "x-csrf-token": currentB.csrfToken },
+        )
+      ).status,
+      200,
+    );
+    const changed = await login(b);
+    assert.equal(changed.prompted, false);
+    assert.equal(changed.profile.localUserId, bFirst.profile.localUserId);
+    assert.equal(changed.profile.identity.username, "external-updated");
+    assert.ok(!("mobile" in changed.profile.identity));
+  }
   for (const p of products) {
     assert.ok(existsSync(p.file));
     const local = new DatabaseSync(p.file, { readOnly: true });
@@ -296,7 +416,7 @@ try {
     );
     assert.equal(
       rows[0].username,
-      p.id === "product-orders" ? "external-updated" : "external",
+      mixed || p.id === "product-orders" ? "external-updated" : "external",
     );
     local.close();
   }
@@ -307,6 +427,13 @@ try {
   );
   assert.equal((await browser.fetch(a + "/api/protected")).status, 403);
   assert.equal((await browser.fetch(b + "/api/protected")).status, 200);
+  if (mixed) {
+    await db.query(
+      "INSERT INTO access_overrides(identity_id,application_id,code,allowed) VALUES($1,'product-support','tickets.read',false)",
+      [subject],
+    );
+    assert.equal((await browser.fetch(b + "/api/protected")).status, 403);
+  }
   // Revoked membership is authoritative irrespective of signed local session expiry.
   await db.query(
     "UPDATE memberships SET enabled=false WHERE identity_id=$1 AND organization_id=$2",
@@ -315,7 +442,10 @@ try {
   assert.equal((await browser.fetch(a + "/api/me")).status, 401);
   assert.equal((await browser.fetch(b + "/api/me")).status, 401);
   console.log(
-    "Independent NestJS products: separate processes, confidential OIDC + PKCE, SSO, scoped profile & permissions, separate local SQLite rows/JWTs, wrong-product rejection, local logout/re-login, state replay rejection and live denial/revocation passed.",
+    (mixed
+      ? "Independent NestJS + Laravel products"
+      : "Independent NestJS products") +
+      ": separate processes, confidential OIDC + PKCE, SSO, scoped profile & permissions, separate local SQLite rows and local sessions, wrong-product rejection, local logout/re-login, state replay rejection and live denial/revocation passed.",
   );
 } finally {
   for (const child of children) {

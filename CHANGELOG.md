@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 — independent Laravel relying party
+
+- Laravel 13 example with locked OIDC and Composer dependencies; confidential authorization-code + PKCE, strict state/nonce/issuer/audience/expiry and RS256 JWKS validation.
+- Separate SQLite user mapping, Laravel encrypted file session and independent APP_KEY, CSRF protected local logout and live authorization checks.
+- Mixed real NestJS + Laravel process acceptance added to PHP CI including scope separation, wrong-product cookie/JWT denial, state replay, stable ID, role deny and central membership revocation.
+- No central schema change or production deployment.
+
 ## 0.10.0 — independently runnable product integration
 
 - Standalone NestJS relying-party example uses confidential OIDC Code+PKCE and signed ID Token validation.

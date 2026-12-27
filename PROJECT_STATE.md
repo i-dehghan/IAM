@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.10.0, independent relying-party product example, built on the product identity contract.
+Version: 0.11.0, independent NestJS and Laravel relying-party examples, built on the product identity contract.
 Independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -228,3 +228,32 @@ Independent repository; no production deployment or real SMS sent.
   separate product release/secret provisioning/HA/load and Laravel independent
   integration pending). Existing SDKs for Laravel and .NET previously built
   in CI; they are not claimed as separate live framework integrations.
+
+
+## 0.11.0 — independent Laravel relying party
+
+- 0.10.0 exact commit b25c608 confirmed all six hosted jobs green (52072814004).
+- Separate actual Laravel 13.49 application with locked Composer graph and
+  explicit confidential OIDC authorization-code PKCE, standard vendor library
+  signature verification. Discovery issuer/endpoint same-origin checks, strict
+  RS256/JWKS (no untrusted embedded signing key), nonce/state/exp/audience,
+  no redirects carrying credentials. Local Laravel encrypted file session,
+  unique product key, rotation on login, exact-origin CSRF-protected logout,
+  <=180s and central token expiry. User mapping in product SQLite, account
+  attributes scope-gated, no credential/token in users table. Live central
+  permission and membership recheck every protected request.
+- Actual mixed-framework process test on PHP 8.4.27, Laravel 13.49 and NestJS,
+  using local Imbria PGlite and independent product SQLite files: SSO skipped
+  second credentials; distinct local IDs; mobile scope difference; modified
+  and replay callback, foreign/tampered cookie/JWT, CSRF/Origin rejection;
+  local rollback-free logout/relogin, stable user ID after name/mobile change,
+  live independent deny and revocation. Final mixed acceptance, two-Nest
+  regression, core production build and HTTP suite all passed locally. No live
+  external calls.
+- Composer lock committed; PHP v1.0.2 OIDC library has PHP 8.4 deprecation
+  notices. Composer and npm production audits both report zero findings;
+  this is not a production-certified sample.
+  New hosted PHP CI includes actual mixed-framework runtime test.
+- Remaining operator-dependent: real Google/SMS/SMTP configurations and
+  provider acceptance, production secret provisioning, security/load, HA and
+  deployment. No central schema migrations or production rollout.
