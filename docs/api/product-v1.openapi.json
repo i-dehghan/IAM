@@ -1,0 +1,184 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Imbria Product API",
+    "version": "1.0.0"
+  },
+  "components": {
+    "securitySchemes": {
+      "userAccessToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque"
+      }
+    }
+  },
+  "security": [
+    {
+      "userAccessToken": []
+    }
+  ],
+  "paths": {
+    "/api/v1/profile": {
+      "get": {
+        "summary": "Current product identity and access context",
+        "description": "Requires openid. Profile, email and phone claims returned only when corresponding OIDC scopes were granted.",
+        "responses": {
+          "200": {
+            "description": "Current application-scoped context",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "issuer": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "subject": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "application": {
+                      "type": "string"
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "tokenExpiresAt": {
+                      "type": "integer",
+                      "description": "Access token expiration, Unix seconds UTC"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email"
+                    },
+                    "emailVerified": {
+                      "type": "boolean"
+                    },
+                    "mobile": {
+                      "type": ["string", "null"]
+                    },
+                    "mobileVerified": {
+                      "type": "boolean",
+                      "description": "Conservatively false; no durable proof asserted."
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "name"],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "issuer",
+                    "subject",
+                    "application",
+                    "organizationId",
+                    "tokenExpiresAt",
+                    "roles",
+                    "permissions"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, expired, revoked or non-user access token"
+          },
+          "403": {
+            "description": "Application or organization context not authorized"
+          }
+        }
+      }
+    },
+    "/api/v1/access/me": {
+      "get": {
+        "summary": "Current roles and effective permissions",
+        "responses": {
+          "200": {
+            "description": "Current application-scoped context",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "subject": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "application": {
+                      "type": "string"
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "name"],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "subject",
+                    "application",
+                    "organizationId",
+                    "roles",
+                    "permissions"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, expired, revoked or non-user access token"
+          },
+          "403": {
+            "description": "Application or organization context not authorized"
+          }
+        }
+      }
+    }
+  }
+}

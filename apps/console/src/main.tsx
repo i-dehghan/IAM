@@ -59,7 +59,10 @@ const manager = new UserManager({
   redirect_uri: origin + base + "/callback",
   post_logout_redirect_uri: origin + base,
   response_type: "code",
-  scope: "openid profile email offline_access",
+  scope:
+    client === "client-a"
+      ? "openid profile email phone offline_access"
+      : "openid profile email offline_access",
   automaticSilentRenew: true,
   userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
   stateStore: new WebStorageStateStore({ store: sessionStorage }),
@@ -927,8 +930,15 @@ function Console({ user }: { user: User }) {
     if (client === "imbria-console")
       refreshOrgs().catch((e) => setError(e.message));
     else
-      api("/access/me")
-        .then(setAccess)
+      api("/profile")
+        .then((profile) => {
+          if (
+            profile.subject !== user.profile.sub ||
+            profile.application !== client
+          )
+            throw new Error("هویت محصول نامعتبر است");
+          setAccess(profile);
+        })
         .catch((e) => setError(e.message));
     api("/sessions")
       .then(setSessions)
@@ -1036,6 +1046,26 @@ function Console({ user }: { user: User }) {
           <h1>ورود یکپارچه موفق بود</h1>
           <p>{me?.name ?? user.profile.name}</p>
           {error && <Notice>{error}</Notice>}
+          {access && (
+            <>
+              <h3>اطلاعات دریافتی از Imbria</h3>
+              <p>
+                نام کاربری: <bdi>{access.username ?? "—"}</bdi>
+              </p>
+              {"mobile" in access && (
+                <p>
+                  شماره همراه: <bdi>{access.mobile ?? "—"}</bdi>{" "}
+                  {!access.mobileVerified && <small>(تأیید مالکیت نشده)</small>}
+                </p>
+              )}
+              <h3>نقش‌های محصول</h3>
+              <div className="chips">
+                {access.roles.map((role: Row) => (
+                  <span key={role.id}>{role.name}</span>
+                ))}
+              </div>
+            </>
+          )}
           <h3>مجوزهای محصول</h3>
           <div className="chips">
             {access?.permissions?.map((x: string) => (

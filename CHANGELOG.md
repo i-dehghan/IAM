@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 — product identity integration contract
+
+- OIDC preferred_username and opt-in phone scope; no claim of verified mobile ownership.
+- Product profile API exposes stable subject, issuer, tenant/application, token expiration and scope-gated attributes with live role/permission context.
+- Role metadata includes direct and group roles of only the token application; deny overrides still win.
+- Product-context methods in Node, Laravel and .NET server SDKs; reject mismatched issuer, application, subject, tenant or expiration.
+- Published separate v1 product OpenAPI and integration guide. No schema migration.
+
 ## 0.8.0 — enterprise operations
 
 - Atomic audit outbox, additive history backfill, independent idempotent audit projection worker.

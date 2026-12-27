@@ -221,11 +221,12 @@ export class OidcService {
         (client.redirectUris ?? []).some(
           (uri) => new URL(uri).origin === origin,
         ),
-      scopes: ["openid", "profile", "email", "offline_access"],
+      scopes: ["openid", "profile", "email", "phone", "offline_access"],
       claims: {
         openid: ["sub"],
-        profile: ["name"],
+        profile: ["name", "preferred_username"],
         email: ["email", "email_verified"],
+        phone: ["phone_number", "phone_number_verified"],
       },
       ttl: {
         AccessToken: 300,
@@ -259,6 +260,10 @@ export class OidcService {
           claims: async () => ({
             sub: id,
             name: user.name,
+            ...(user.username ? { preferred_username: user.username } : {}),
+            ...(user.mobile
+              ? { phone_number: user.mobile, phone_number_verified: false }
+              : {}),
             email: user.email,
             email_verified: !!user.email_verified_at,
           }),
@@ -271,13 +276,21 @@ export class OidcService {
   }
   async principal(token: string) {
     const value = await this.provider.AccessToken.find(token);
-    if (!value || value.isExpired || !value.accountId || !value.clientId)
+    if (
+      !value ||
+      value.isExpired ||
+      !value.accountId ||
+      !value.clientId ||
+      !value.exp
+    )
       return;
     return {
       id: value.accountId,
       client: value.clientId,
       grantId: value.grantId,
       sessionUid: value.sessionUid,
+      scopes: [...value.scopes],
+      expiresAt: value.exp,
     };
   }
 

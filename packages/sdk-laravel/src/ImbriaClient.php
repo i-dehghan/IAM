@@ -38,6 +38,20 @@ class ImbriaClient
         $res=Http::asForm()->timeout(8)->withoutRedirecting()->withBasicAuth(rawurlencode($this->clientId),rawurlencode($this->clientSecret))->post($url,$data)->throw();
         return $res->json() ?? [];
     }
+    /** Call only with access token from verified OIDC flow for this product. */
+    public function productContext(string $accessToken, string $subject, string $organizationId): array
+    {
+        if ($accessToken === '' || $subject === '' || $organizationId === '') throw new RuntimeException('Missing expected IAM identity');
+        $origin = parse_url($this->issuer);
+        $url = $origin['scheme'].'://'.$origin['host'].(isset($origin['port']) ? ':'.$origin['port'] : '').'/api/v1/profile';
+        $p = Http::timeout(8)->withoutRedirecting()->withToken($accessToken)->get($url)->throw()->json();
+        if (!is_array($p) || ($p['issuer']??null)!==$this->issuer || ($p['application']??null)!==$this->clientId ||
+            ($p['subject']??null)!==$subject || ($p['organizationId']??null)!==$organizationId ||
+            !is_int($p['tokenExpiresAt']??null) || $p['tokenExpiresAt']<=time() ||
+            !is_array($p['roles']??null) || !is_array($p['permissions']??null))
+            throw new RuntimeException('IAM product context mismatch');
+        return $p;
+    }
     public function clientCredentials(string $resource,array $scopes): array
     {
         return $this->form('token_endpoint',['grant_type'=>'client_credentials','resource'=>$resource,'scope'=>implode(' ',$scopes)]);

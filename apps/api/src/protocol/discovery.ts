@@ -15,6 +15,8 @@ export class AuthDiscoveryController {
       discovery: config.origin + "/oidc/.well-known/openid-configuration",
       interactionApi: config.origin + "/interaction/{uid}/api/v1",
       openapi: config.origin + "/api/v1/auth/openapi.json",
+      productProfile: config.origin + "/api/v1/profile",
+      productOpenapi: config.origin + "/api/v1/auth/product-openapi.json",
       authorizationFlow: "authorization_code",
       pkce: "S256",
       loginMethods: [
@@ -23,6 +25,12 @@ export class AuthDiscoveryController {
         ...(config.googleEnabled ? ["google"] : []),
       ],
     };
+  }
+  @Get("product-openapi.json")
+  async productOpenapi() {
+    return JSON.parse(
+      await readFile(resolve(root, "docs/api/product-v1.openapi.json"), "utf8"),
+    );
   }
   @Get("openapi.json")
   async openapi() {

@@ -1,7 +1,7 @@
 # IAM — current state
 
-Version: 0.6.0, development foundation with Developer Portal and group policies. Initial implementation on a new,
-independent repository; no production deployment or real SMS sent.
+Version: 0.9.0, product identity integration contract, built on enterprise operations.
+Independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
 - Stack: Node 24, NestJS, React/TypeScript/Vite, PostgreSQL (embedded PGlite
@@ -168,3 +168,36 @@ independent repository; no production deployment or real SMS sent.
 - No production rollout or live provider calls. No claim of separate audit DB,
   measured production load, HA deployment, real domain routing, or verified
   production credentials. Runbook: docs/ops/ENTERPRISE_FA.md.
+
+
+## 0.9.0 — product identity and access context
+
+- Prior 0.8.0 commit 2f5080c confirmed green across six hosted CI jobs,
+  run 51953472186 (including PostgreSQL/Redis, container, backup/restore).
+- OIDC profile adds preferred_username; standard phone scope is opt-in and
+  exposes phone_number only when granted. No durable verification of mobile
+  ownership is asserted. Product profile endpoint /api/v1/profile returns stable
+  issuer, subject, application and organization context, token expiration (Unix
+  seconds), and explicitly scope-gated attributes.
+- Direct/group roles and effective permissions in one SQL snapshot, active
+  membership/application/organization/identity required and explicit deny wins.
+  Console and machine tokens cannot access product profile; no cross-tenant
+  caller-selected target. Legacy /me still returns granted email/name, and
+  platformAdmin only for console tokens. Responses no-store.
+- Node, Laravel and .NET server SDK product-context methods validate trusted
+  subject, application, tenant, issuer and expiry. Published machine-readable
+  product API specification and Persian integration documentation. No DB
+  migrations, deleted data, new dependencies or provider sends.
+- Actual local HTTP suite passed (scope gating including minimal openid,
+  UserInfo phone, expiry, SDK wrong subject/client/tenant, direct/group roles
+  and deny precedence, old regression). Production dependency audit: 0 findings.
+- Final local React/Nest production build and full Chromium acceptance passed,
+  including sample product profile (username, explicitly consented mobile, assigned
+  role and permission), second product without mobile or unrelated role, and
+  prior login, sandbox OTP, MFA, SSO, developer and SaaS scenarios. PHP syntax and
+  .NET build, native PostgreSQL/Redis and hosted browser CI pending at push.
+- Remaining: two independent external products using OIDC + local session
+  and mapping (not just bundled browser examples), real Google/SMS/SMTP provider
+  credentials and production security/load/deployment. No production readiness
+  claim. General future platform services (notification, gateway, files, business
+  workflow or billing) are separate projects, not added to IAM.

@@ -147,13 +147,19 @@ class Browser {
     return [r, await r.json()];
   }
 }
-const auth = (client, challenge, state, redirect) =>
+const auth = (
+  client,
+  challenge,
+  state,
+  redirect,
+  scope = "openid profile email offline_access",
+) =>
   "/oidc/auth?" +
   new URLSearchParams({
     client_id: client,
     redirect_uri: redirect,
     response_type: "code",
-    scope: "openid profile email offline_access",
+    scope,
     code_challenge: challenge,
     code_challenge_method: "S256",
     state,
@@ -166,6 +172,7 @@ async function login(
   password = pass,
   mfaCode,
   clientSecret,
+  scope,
 ) {
   const callback =
     config.origin +
@@ -180,7 +187,9 @@ async function login(
   const verifier = randomBytes(32).toString("base64url"),
     challenge = createHash("sha256").update(verifier).digest("base64url"),
     state = randomUUID();
-  let r = await browser.request(auth(client, challenge, state, callback));
+  let r = await browser.request(
+    auth(client, challenge, state, callback, scope),
+  );
   let prompted = false;
   for (let i = 0; i < 10; i++) {
     const loc = r.headers.get("location");
@@ -254,7 +263,16 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       config.origin + "/oidc/.well-known/openid-configuration",
     );
     assert.equal(openid.status, 200);
-    assert.equal((await openid.json()).issuer, config.origin + "/oidc");
+    const metadata = await openid.json();
+    assert.equal(metadata.issuer, config.origin + "/oidc");
+    assert.ok(metadata.scopes_supported.includes("phone"));
+    const discovery = await (
+      await fetch(config.origin + "/api/v1/auth/config")
+    ).json();
+    assert.equal(discovery.productProfile, config.origin + "/api/v1/profile");
+    const apiSpec = await (await fetch(discovery.productOpenapi)).json();
+    assert.equal(apiSpec.openapi, "3.1.0");
+    assert.ok(apiSpec.paths["/api/v1/profile"]);
     const browser = new Browser();
     const a = await login(browser, "client-a");
     assert.equal(a.prompted, true);
@@ -265,6 +283,142 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     );
     assert.equal(ra.status, 200);
     assert.deepEqual(permissions.permissions, ["orders.read"]);
+    assert.deepEqual(permissions.roles, [{ id: role, name: "reader" }]);
+    // Product contract: PII is scope-gated, not inferred from the token's client.
+    const [baseResponse, baseProfile] = await browser.json(
+      "/api/v1/profile",
+      undefined,
+      a.tokens.access_token,
+    );
+    assert.equal(baseResponse.status, 200);
+    assert.equal(baseResponse.headers.get("cache-control"), "no-store");
+    assert.equal(baseProfile.subject, member);
+    assert.equal(baseProfile.organizationId, org);
+    assert.equal(baseProfile.application, "client-a");
+    assert.equal(baseProfile.username, "member");
+    assert.equal(baseProfile.email, "member@example.test");
+    assert.equal(baseProfile.emailVerified, false);
+    assert.deepEqual(baseProfile.roles, permissions.roles);
+    assert.deepEqual(baseProfile.permissions, permissions.permissions);
+    const productSdk = new ImbriaClient({
+      issuer: config.origin + "/oidc",
+      clientId: "client-a",
+    });
+    assert.equal(
+      (
+        await productSdk.productContext(a.tokens.access_token, {
+          subject: member,
+          organizationId: org,
+        })
+      ).subject,
+      member,
+    );
+    await assert.rejects(
+      () =>
+        productSdk.productContext(a.tokens.access_token, {
+          subject: other,
+          organizationId: org,
+        }),
+      /context mismatch/,
+    );
+    await assert.rejects(
+      () =>
+        productSdk.productContext(a.tokens.access_token, {
+          subject: member,
+          organizationId: org2,
+        }),
+      /context mismatch/,
+    );
+    await assert.rejects(
+      () =>
+        new ImbriaClient({
+          issuer: config.origin + "/oidc",
+          clientId: "client-b",
+        }).productContext(a.tokens.access_token, {
+          subject: member,
+          organizationId: org,
+        }),
+      /context mismatch/,
+    );
+    assert.ok(!("mobile" in baseProfile));
+    assert.ok(!("platformAdmin" in baseProfile));
+    assert.ok(baseProfile.tokenExpiresAt > Date.now() / 1000);
+    assert.ok(baseProfile.tokenExpiresAt <= Date.now() / 1000 + 300);
+    const noPhoneInfo = await browser.json(
+      "/oidc/me",
+      undefined,
+      a.tokens.access_token,
+    );
+    assert.equal(noPhoneInfo[0].status, 200);
+    assert.equal(noPhoneInfo[1].preferred_username, "member");
+    assert.ok(!("phone_number" in noPhoneInfo[1]));
+    const allBrowser = new Browser();
+    const all = await login(
+      allBrowser,
+      "client-a",
+      "member",
+      pass,
+      undefined,
+      undefined,
+      "openid profile email phone",
+    );
+    const [allResponse, allProfile] = await allBrowser.json(
+      "/api/v1/profile",
+      undefined,
+      all.tokens.access_token,
+    );
+    assert.equal(allResponse.status, 200);
+    assert.equal(allProfile.mobile, "+989000000001");
+    assert.equal(allProfile.mobileVerified, false);
+    const [infoResponse, info] = await allBrowser.json(
+      "/oidc/me",
+      undefined,
+      all.tokens.access_token,
+    );
+    assert.equal(infoResponse.status, 200);
+    assert.equal(info.sub, member);
+    assert.equal(info.preferred_username, "member");
+    assert.equal(info.phone_number, "+989000000001");
+    assert.equal(info.phone_number_verified, false);
+    const minimalBrowser = new Browser();
+    const minimal = await login(
+      minimalBrowser,
+      "client-b",
+      "member",
+      pass,
+      undefined,
+      undefined,
+      "openid",
+    );
+    const [minimalResponse, minimalProfile] = await minimalBrowser.json(
+      "/api/v1/profile",
+      undefined,
+      minimal.tokens.access_token,
+    );
+    assert.equal(minimalResponse.status, 200);
+    for (const key of [
+      "name",
+      "email",
+      "emailVerified",
+      "username",
+      "mobile",
+      "mobileVerified",
+    ])
+      assert.ok(!(key in minimalProfile), key);
+    const [minimalMeResponse, minimalMe] = await minimalBrowser.json(
+      "/api/v1/me",
+      undefined,
+      minimal.tokens.access_token,
+    );
+    assert.equal(minimalMeResponse.status, 200);
+    assert.ok(!("email" in minimalMe) && !("name" in minimalMe));
+    assert.equal(minimalMe.platformAdmin, false);
+    const [, minimalAccess] = await minimalBrowser.json(
+      "/api/v1/access/me",
+      undefined,
+      minimal.tokens.access_token,
+    );
+    assert.deepEqual(minimalAccess.roles, []);
     const replay = await a.tokenReq();
     assert.equal(replay.status, 400);
     // Use fresh token because code replay invalidates previous grant by design.
@@ -277,6 +431,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     );
     assert.equal(rb.status, 200);
     assert.deepEqual(bPerm.permissions, []);
+    assert.deepEqual(bPerm.roles, []);
     const [denied] = await browser.json(
       "/api/v1/organizations",
       undefined,
@@ -285,6 +440,16 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     assert.equal(denied.status, 403);
     const consoleBrowser = new Browser(),
       management = await login(consoleBrowser, "imbria-console");
+    assert.equal(
+      (
+        await consoleBrowser.json(
+          "/api/v1/profile",
+          undefined,
+          management.tokens.access_token,
+        )
+      )[0].status,
+      403,
+    );
     const [ro, organizations] = await consoleBrowser.json(
       "/api/v1/organizations",
       undefined,
@@ -458,6 +623,10 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       oauthToken,
     );
     assert.deepEqual(effective.permissions, ["orders.read", "orders.write"]);
+    assert.deepEqual(
+      effective.roles.map((r) => r.name),
+      ["Group writer", "reader"],
+    );
     const overrides =
       "/api/v1/organizations/" +
       org +
@@ -478,6 +647,10 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       oauthToken,
     );
     assert.deepEqual(deniedOverride.permissions, ["orders.read"]);
+    assert.deepEqual(
+      deniedOverride.roles.map((r) => r.name),
+      ["Group writer", "reader"],
+    );
     assert.equal(
       (
         await consoleBrowser.json(
@@ -510,6 +683,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       oauthToken,
     );
     assert.deepEqual(removed.permissions, ["orders.read"]);
+    assert.deepEqual(removed.roles, [{ id: role, name: "reader" }]);
 
     // OAuth confidential client and machine-to-machine flow. Secrets are returned
     // only on creation/rotation; resource and scopes cannot be widened by callers.
@@ -688,6 +862,16 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       machineToken.access_token,
     );
     assert.equal(humanDenied.status, 401);
+    assert.equal(
+      (
+        await browser.json(
+          "/api/v1/profile",
+          undefined,
+          machineToken.access_token,
+        )
+      )[0].status,
+      401,
+    );
     const confidentialLogin = await login(
       new Browser(),
       "api-target",

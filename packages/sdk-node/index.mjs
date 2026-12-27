@@ -61,6 +61,35 @@ export class ImbriaClient {
     if (!r.ok) throw Error("IAM request failed (" + r.status + ")");
     return r.status === 204 ? {} : await r.json().catch(() => ({}));
   }
+  /** Access token obtained by this server via OIDC Code+PKCE, after validating ID token.
+   * Subject comes from the validated ID token and organization from trusted product config. */
+  async productContext(accessToken, { subject, organizationId }) {
+    if (!subject || !organizationId || !accessToken)
+      throw Error("Missing expected IAM identity");
+    const result = await this.transport(
+      new URL("/api/v1/profile", this.issuer),
+      {
+        headers: { authorization: "Bearer " + accessToken },
+        redirect: "error",
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    if (!result.ok) throw Error("IAM profile rejected (" + result.status + ")");
+    const profile = await result.json();
+    if (
+      profile.issuer !== this.issuer ||
+      profile.application !== this.clientId ||
+      profile.subject !== subject ||
+      profile.organizationId !== organizationId ||
+      !Number.isSafeInteger(profile.tokenExpiresAt) ||
+      profile.tokenExpiresAt <= Math.floor(Date.now() / 1000) ||
+      !Array.isArray(profile.roles) ||
+      !Array.isArray(profile.permissions) ||
+      !profile.permissions.every((p) => typeof p === "string")
+    )
+      throw Error("IAM product context mismatch");
+    return profile;
+  }
   async clientCredentials(resource, scopes) {
     const result = await this.form("token_endpoint", {
       grant_type: "client_credentials",

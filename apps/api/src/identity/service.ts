@@ -53,6 +53,7 @@ export interface Identity {
   id: string;
   email: string;
   name: string;
+  username: string | null;
   mobile: string | null;
   enabled: boolean;
   platform_admin: boolean;

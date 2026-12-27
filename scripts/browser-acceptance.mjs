@@ -71,6 +71,19 @@ await db.query("INSERT INTO permissions(application_id,code) VALUES($1,$2)", [
   "client-a",
   "orders.read",
 ]);
+const productRole = randomUUID();
+await db.query(
+  "INSERT INTO roles(id,application_id,name) VALUES($1,'client-a','reader')",
+  [productRole],
+);
+await db.query(
+  "INSERT INTO role_permissions(role_id,application_id,code) VALUES($1,'client-a','orders.read')",
+  [productRole],
+);
+await db.query("INSERT INTO assignments(identity_id,role_id) VALUES($1,$2)", [
+  member,
+  productRole,
+]);
 const out = resolve(process.env.IAM_BROWSER_ARTIFACTS ?? "browser-artifacts");
 mkdirSync(out, { recursive: true });
 const renderer = createRenderer(config.origin);
@@ -143,6 +156,13 @@ try {
   await memberPage
     .getByRole("heading", { name: "ورود یکپارچه موفق بود" })
     .waitFor();
+  await memberPage
+    .getByText("اطلاعات دریافتی از Imbria", { exact: true })
+    .waitFor();
+  await memberPage.getByText("member", { exact: true }).waitFor();
+  await memberPage.getByText("+989000000001", { exact: true }).waitFor();
+  await memberPage.getByText("reader", { exact: true }).waitFor();
+  await memberPage.getByText("orders.read", { exact: true }).waitFor();
   await memberContext.close();
   // Do not save an active OTP to browser artifacts.
 
@@ -320,6 +340,12 @@ try {
   await page.getByRole("button", { name: "ورود یکپارچه" }).click();
   await page.getByRole("button", { name: "تأیید و ادامه" }).click();
   await page.getByRole("heading", { name: "ورود یکپارچه موفق بود" }).waitFor();
+  await page.getByText("اطلاعات دریافتی از Imbria", { exact: true }).waitFor();
+  assert.equal(
+    await page.getByText("شماره همراه:", { exact: false }).count(),
+    0,
+  );
+  assert.equal(await page.getByText("reader", { exact: true }).count(), 0);
   assert.equal(await page.getByLabel("رمز عبور", { exact: true }).count(), 0);
   await page.screenshot({
     path: join(out, "client-b-sso.png"),

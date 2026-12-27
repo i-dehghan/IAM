@@ -36,6 +36,26 @@ public class ImbriaClient(HttpClient http, string issuer, string clientId, strin
         var body = await result.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<JsonElement>(string.IsNullOrWhiteSpace(body) ? "{}" : body);
     }
+    /// <summary>Call with access token obtained from a verified OIDC flow; expected subject and tenant must be trusted.</summary>
+    public async Task<JsonElement> ProductContext(string accessToken, string subject, string organizationId, CancellationToken ct=default)
+    {
+        if (string.IsNullOrEmpty(accessToken) || string.IsNullOrEmpty(subject) || string.IsNullOrEmpty(organizationId))
+            throw new InvalidOperationException("Missing expected IAM identity");
+        var origin = new Uri(_issuer);
+        if (origin.Scheme != "https" && !(origin.Scheme == "http" && origin.IsLoopback))
+            throw new InvalidOperationException("IAM requires HTTPS");
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(origin, "/api/v1/profile"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var result = await http.SendAsync(request, ct);
+        result.EnsureSuccessStatusCode();
+        var p = await result.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: ct);
+        if (p.GetProperty("issuer").GetString()!=_issuer || p.GetProperty("application").GetString()!=clientId ||
+            p.GetProperty("subject").GetString()!=subject || p.GetProperty("organizationId").GetString()!=organizationId ||
+            p.GetProperty("tokenExpiresAt").GetInt64()<=DateTimeOffset.UtcNow.ToUnixTimeSeconds() ||
+            p.GetProperty("roles").ValueKind!=JsonValueKind.Array || p.GetProperty("permissions").ValueKind!=JsonValueKind.Array)
+            throw new InvalidOperationException("IAM product context mismatch");
+        return p;
+    }
     public Task<JsonElement> ClientCredentials(string resource, IEnumerable<string> scopes, CancellationToken ct=default)
         => Form("token_endpoint", new() { ["grant_type"]="client_credentials", ["resource"]=resource, ["scope"]=string.Join(" ",scopes) }, ct);
     public async Task<JsonElement> Introspect(string token,string expectedAudience,CancellationToken ct=default)

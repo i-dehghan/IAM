@@ -49,6 +49,8 @@ export type Principal = {
   client: string;
   grantId: string;
   sessionUid?: string;
+  scopes: string[];
+  expiresAt: number;
 };
 export type ApiRequest = Request & { principal: Principal };
 @Injectable()
@@ -210,25 +212,91 @@ export class DirectoryService {
       );
     });
   }
-  async permissions(p: Principal) {
-    if (p.client === "imbria-console")
-      throw new ForbiddenException(
-        "Management tokens are not application tokens",
-      );
-    const [a] = await this.db.query(
-      "SELECT organization_id FROM applications WHERE id=$1 AND enabled",
-      [p.client],
-    );
-    if (!a) throw new ForbiddenException();
-    const rows = await this.db.query(
-      "WITH target AS (SELECT a.id,a.organization_id FROM applications a JOIN memberships m ON m.organization_id=a.organization_id AND m.identity_id=$1 JOIN organizations o ON o.id=a.organization_id WHERE a.id=$2 AND a.enabled AND o.enabled AND m.enabled), grants AS (SELECT rp.code FROM assignments x JOIN roles r ON r.id=x.role_id JOIN role_permissions rp ON rp.role_id=r.id AND rp.application_id=r.application_id JOIN target t ON t.id=r.application_id WHERE x.identity_id=$1 UNION SELECT rp.code FROM access_group_members gm JOIN access_groups g ON g.id=gm.group_id JOIN access_group_roles gr ON gr.group_id=g.id JOIN roles r ON r.id=gr.role_id JOIN role_permissions rp ON rp.role_id=r.id AND rp.application_id=r.application_id JOIN target t ON t.id=r.application_id AND t.organization_id=g.organization_id WHERE gm.identity_id=$1 UNION SELECT ao.code FROM access_overrides ao JOIN target t ON t.id=ao.application_id WHERE ao.identity_id=$1 AND ao.allowed) SELECT DISTINCT grants.code FROM grants WHERE NOT EXISTS(SELECT 1 FROM access_overrides d WHERE d.identity_id=$1 AND d.application_id=$2 AND d.code=grants.code AND NOT d.allowed) ORDER BY grants.code",
+  // One snapshot covers membership, application status, identity, roles and
+  // explicit denies. Neither caller-provided tenant IDs nor platform roles
+  // may widen the application token's authorization.
+  private async applicationContext(p: Principal) {
+    if (
+      !p.scopes.includes("openid") ||
+      ["imbria-console", "imbria-account", "imbria-developer"].includes(
+        p.client,
+      )
+    )
+      throw new ForbiddenException("Application user token required");
+    const [context] = await this.db.query(
+      `WITH target AS (
+        SELECT a.id,a.organization_id,i.name,i.username,i.email,i.email_verified_at,i.mobile
+        FROM applications a JOIN memberships m ON m.organization_id=a.organization_id AND m.identity_id=$1
+        JOIN organizations o ON o.id=a.organization_id JOIN identities i ON i.id=m.identity_id
+        WHERE a.id=$2 AND a.enabled AND o.enabled AND m.enabled AND i.enabled
+      ), assigned_roles AS (
+        SELECT r.id,r.name FROM assignments x JOIN roles r ON r.id=x.role_id
+        JOIN target t ON t.id=r.application_id WHERE x.identity_id=$1
+        UNION
+        SELECT r.id,r.name FROM access_group_members gm JOIN access_groups g ON g.id=gm.group_id
+        JOIN access_group_roles gr ON gr.group_id=g.id JOIN roles r ON r.id=gr.role_id
+        JOIN target t ON t.id=r.application_id AND t.organization_id=g.organization_id
+        WHERE gm.identity_id=$1
+      ), grants AS (
+        SELECT rp.code FROM assigned_roles r JOIN role_permissions rp ON rp.role_id=r.id
+        JOIN target t ON t.id=rp.application_id
+        UNION
+        SELECT ao.code FROM access_overrides ao JOIN target t ON t.id=ao.application_id
+        WHERE ao.identity_id=$1 AND ao.allowed
+      ), effective AS (
+        SELECT DISTINCT grants.code FROM grants WHERE NOT EXISTS(
+          SELECT 1 FROM access_overrides d WHERE d.identity_id=$1
+          AND d.application_id=$2 AND d.code=grants.code AND NOT d.allowed
+        )
+      )
+      SELECT target.*,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name,id) FROM assigned_roles),'[]'::jsonb) AS roles,
+        COALESCE((SELECT jsonb_agg(code ORDER BY code) FROM effective),'[]'::jsonb) AS permissions
+      FROM target`,
       [p.id, p.client],
     );
+    if (!context) throw new ForbiddenException();
+    return context;
+  }
+  async permissions(p: Principal) {
+    const context = await this.applicationContext(p);
     return {
       subject: p.id,
       application: p.client,
-      organizationId: a.organization_id,
-      permissions: rows.map((r) => r.code),
+      organizationId: context.organization_id,
+      roles: context.roles as { id: string; name: string }[],
+      permissions: context.permissions as string[],
+    };
+  }
+  async profile(p: Principal) {
+    const context = await this.applicationContext(p);
+    return {
+      issuer: config.origin + "/oidc",
+      subject: p.id,
+      application: p.client,
+      organizationId: context.organization_id,
+      tokenExpiresAt: p.expiresAt,
+      roles: context.roles as { id: string; name: string }[],
+      permissions: context.permissions as string[],
+      ...(p.scopes.includes("profile")
+        ? {
+            name: context.name,
+            username: context.username,
+          }
+        : {}),
+      ...(p.scopes.includes("email")
+        ? {
+            email: context.email,
+            emailVerified: !!context.email_verified_at,
+          }
+        : {}),
+      ...(p.scopes.includes("phone")
+        ? {
+            mobile: context.mobile,
+            // A stored mobile or a sandbox OTP is not durable proof of ownership.
+            mobileVerified: false,
+          }
+        : {}),
     };
   }
 }
@@ -278,12 +346,14 @@ export class ManagementController {
   @Get("me")
   async me(@Req() r: ApiRequest) {
     const u = await this.identities.user(r.principal.id);
+    if (!u) throw new UnauthorizedException();
+    const p = r.principal;
     return {
-      id: u!.id,
-      email: u!.email,
-      name: u!.name,
-      platformAdmin: u!.platform_admin,
-      client: r.principal.client,
+      id: u.id,
+      ...(p.scopes.includes("email") ? { email: u.email } : {}),
+      ...(p.scopes.includes("profile") ? { name: u.name } : {}),
+      platformAdmin: p.client === "imbria-console" && u.platform_admin,
+      client: p.client,
     };
   }
   @Get("organizations")
@@ -605,6 +675,10 @@ export class ManagementController {
       "SELECT * FROM audit_events WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 100",
       [org],
     );
+  }
+  @Get("profile")
+  profile(@Req() r: ApiRequest) {
+    return this.directory.profile(r.principal);
   }
   @Get("access/me")
   permissionList(@Req() r: ApiRequest) {
