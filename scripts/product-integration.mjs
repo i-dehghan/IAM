@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { decodeJwt } from "jose";
 const mixed =
   process.argv.includes("--laravel") || process.env.IMBRIA_TEST_LARAVEL === "1";
+const dotnet = process.argv.includes("--dotnet");
 const crossTenant = process.argv.includes("--cross-tenant");
 const tmp = mkdtempSync(join(tmpdir(), "imbria-products-"));
 const central = "http://127.0.0.1:18085";
@@ -149,18 +150,20 @@ try {
       [subject, role],
     );
     const laravel = mixed && p.id === "product-support";
+    const aspnet = dotnet && p.id === "product-support";
     const runtime = join(tmp, "laravel-runtime");
     const child = spawn(
-      laravel ? process.env.IMBRIA_PHP_EXECUTABLE || "php" : process.execPath,
+      laravel ? process.env.IMBRIA_PHP_EXECUTABLE || "php" : aspnet ? process.env.IMBRIA_DOTNET_EXECUTABLE || "dotnet" : process.execPath,
       laravel
         ? ["-S", "127.0.0.1:" + p.port, "-t", "public", "public/index.php"]
-        : [resolve("examples/nest-product/dist/main.js")],
+        : aspnet ? [resolve("examples/dotnet-product/bin/Release/net8.0/Imbria.Product.dll")] : [resolve("examples/nest-product/dist/main.js")],
       {
         ...(laravel ? { cwd: resolve("examples/laravel-product") } : {}),
         env: {
           ...process.env,
           PRODUCT_ORIGIN: p.origin,
           PORT: p.port,
+          ASPNETCORE_ENVIRONMENT: "Development",
           IMBRIA_ISSUER: central + "/oidc",
           IMBRIA_ORGANIZATION_ID: p.organization,
           IMBRIA_CLIENT_ID: p.id,
@@ -189,7 +192,7 @@ try {
     let diagnostics = "";
     child.stderr.on("data", (x) => (diagnostics += x.toString()));
     let ready = false;
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 180; i++) {
       if (child.exitCode !== null)
         throw new Error("Product failed to start " + diagnostics);
       try {
@@ -282,7 +285,7 @@ try {
     401,
   );
 
-  if (mixed) {
+  if (mixed || dotnet) {
     await browser.fetch(b + "/login");
     assert.equal(
       (await browser.fetch(b + "/callback?state=wrong&code=fake")).status,
@@ -309,7 +312,7 @@ try {
           cookie:
             (mixed
               ? "laravel-rp-product-support-session="
-              : "product-support-session=") + jwtA,
+              : dotnet ? "dotnet-rp-product-support-session=" : "product-support-session=") + jwtA,
         },
       })
     ).status,
@@ -379,6 +382,29 @@ try {
     assert.equal(again.prompted, false);
     assert.equal(again.profile.localUserId, bFirst.profile.localUserId);
   }
+  if (dotnet) {
+    const replay = await browser.fetch(bFirst.callback);
+    assert.equal(replay.status, 400);
+    assert.match(replay.headers.get("cache-control"), /no-store/);
+    const cookieName = "dotnet-rp-product-support-session";
+    const value = browser.cookies.get(cookieName);
+    assert.ok(value);
+    assert.equal((await new Browser().fetch(b + "/api/me", {headers: {
+      cookie: cookieName + "=" + (value[0] === "A" ? "B" : "A") + value.slice(1)
+    }})).status, 401);
+    assert.ok(bFirst.profile.localExpiresAt <= bFirst.profile.identity.tokenExpiresAt);
+    assert.ok(bFirst.profile.localExpiresAt <= Math.floor(Date.now() / 1000) + 180);
+    assert.ok(!JSON.stringify(bFirst.profile).includes("access_token"));
+    assert.equal((await browser.json(b + "/logout", {}, {origin: a})).status, 403);
+    assert.equal((await browser.json(b + "/logout", {})).status, 200);
+    assert.equal((await new Browser().fetch(b + "/api/me", {headers: {
+      cookie: cookieName + "=" + value
+    }})).status, 401);
+    assert.equal((await browser.fetch(a + "/api/me")).status, 200);
+    const again = await login(b);
+    assert.equal(again.prompted, false);
+    assert.equal(again.profile.localUserId, bFirst.profile.localUserId);
+  }
   // Local logout does not end second product's session; re-login keeps the mapped ID.
   assert.equal((await browser.json(a + "/logout", {})).status, 201);
   assert.equal(
@@ -420,6 +446,16 @@ try {
     assert.equal(changed.profile.identity.username, "external-updated");
     assert.ok(!("mobile" in changed.profile.identity));
   }
+  if (dotnet) {
+    const currentB = await (await browser.fetch(b + "/api/me")).json();
+    assert.equal(currentB.identity.username, "external-updated");
+    assert.equal((await browser.json(b + "/logout", {})).status, 200);
+    const changed = await login(b);
+    assert.equal(changed.prompted, crossTenant);
+    assert.equal(changed.profile.localUserId, bFirst.profile.localUserId);
+    assert.equal(changed.profile.identity.username, "external-updated");
+    assert.ok(!("mobile" in changed.profile.identity));
+  }
   for (const p of products) {
     assert.ok(existsSync(p.file));
     const local = new DatabaseSync(p.file, { readOnly: true });
@@ -434,7 +470,7 @@ try {
     );
     assert.equal(
       rows[0].username,
-      mixed || p.id === "product-orders" ? "external-updated" : "external",
+      mixed || dotnet || p.id === "product-orders" ? "external-updated" : "external",
     );
     local.close();
   }
@@ -445,7 +481,7 @@ try {
   );
   assert.equal((await browser.fetch(a + "/api/protected")).status, 403);
   assert.equal((await browser.fetch(b + "/api/protected")).status, 200);
-  if (mixed) {
+  if (mixed || dotnet) {
     await db.query(
       "INSERT INTO access_overrides(identity_id,application_id,code,allowed) VALUES($1,'product-support','tickets.read',false)",
       [subject],
@@ -468,7 +504,7 @@ try {
   console.log(
     (mixed
       ? "Independent NestJS + Laravel products"
-      : "Independent NestJS products") +
+      : dotnet ? "Independent NestJS + ASP.NET Core products" : "Independent NestJS products") +
       ": separate processes, confidential OIDC + PKCE, SSO, scoped profile & permissions, separate local SQLite rows and local sessions, wrong-product rejection, local logout/re-login, state replay rejection and live denial/revocation passed.",
   );
 } finally {

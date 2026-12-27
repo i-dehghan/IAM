@@ -13,3 +13,6 @@ browser-artifacts/
 packages/sdk-dotnet/bin/
 packages/sdk-dotnet/obj/
 packages/sdk-laravel/vendor/
+
+examples/dotnet-product/bin/
+examples/dotnet-product/obj/

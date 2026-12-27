@@ -95,7 +95,17 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
       - run: dotnet build packages/sdk-dotnet/Imbria.Client.csproj -c Release
+      - run: dotnet restore examples/dotnet-product --locked-mode
+      - run: dotnet build examples/dotnet-product -c Release --no-restore
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:dotnet
+      - run: npm run test:dotnet -- --cross-tenant
   sdk-php:
     runs-on: ubuntu-latest
     steps:

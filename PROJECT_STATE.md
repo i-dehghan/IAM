@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.12.0, tenant-bound SSO and independent relying-party examples.
+Version: 0.13.0, independent NestJS, Laravel and ASP.NET Core relying-party examples.
 Independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -286,3 +286,25 @@ Independent repository; no production deployment or real SMS sent.
   user was prompted for credentials and retained distinct local IDs/tokens.
   Hosted CI pending at push. Production and live providers remain dependent
   on authorized infrastructure and configuration.
+
+
+## 0.13.0 — independent ASP.NET Core product
+
+- 0.12.0 exact commit 4cd121e confirmed six hosted jobs green (52080888802).
+- ASP.NET Core 8 project uses standard OIDC middleware for protected state,
+  correlation, nonce and Code+PKCE; confidential client_secret_basic and explicit
+  RS256/JWKS validation with same-origin issuer backchannel, no redirects.
+  The .NET SDK revalidates subject, issuer, application, tenant and expiry.
+- Independent product-owned SQLite users keyed by organization/issuer/subject;
+  local HttpOnly protected cookie and bounded server-side ticket store, no
+  upstream credentials in user table/browser, local expiry <=180 seconds,
+  origin-protected logout and live central authorization.
+- Actual .NET 8.0.428 build succeeded (0 warnings/errors), NuGet audit including
+  transitive packages reported no vulnerable packages. Actual mixed NestJS/ASP.NET
+  Core runtime tests passed both same and different tenant, wrong-product and
+  tampered cookie rejection, replay, local logout/re-login, distinct IDs,
+  scope separation, live deny/revocation. Locked NuGet graph and both test modes
+  wired into hosted CI. No schema migration or external provider calls.
+- Sample local in-memory ticket store and ephemeral Data Protection are not
+  production-certified; deployment requires independent persistent keys and
+  secure distributed ticket storage. Hosted CI pending for this revision.

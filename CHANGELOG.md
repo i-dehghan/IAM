@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0 — independent ASP.NET Core relying party
+
+- ASP.NET Core 8 standard OIDC middleware, confidential Code+PKCE, explicit RS256/JWKS signature validation and .NET SDK product context.
+- Product-owned SQLite user mapping, protected server-side ticket store, short-lived independent cookie, origin-protected logout and live central ACL.
+- Real NestJS/.NET same-tenant and cross-tenant acceptance, locked NuGet dependencies and CI coverage.
+
 ## 0.12.0 — tenant-bound SSO authentication realm
 
 - Bind the verified login realm to the actual signed browser session identifier, session UID and account. Same-tenant SSO only; cross-tenant and platform-to-product transfers require fresh authentication, silent requests fail with login_required.

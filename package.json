@@ -1,6 +1,6 @@
 {
   "name": "imbria-platform",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -24,7 +24,8 @@
     "provider:check": "npm run provider:check -w @imbria/api --",
     "worker:audit": "npm run worker:audit -w @imbria/api",
     "test:products": "npm run build -w @imbria/nest-product-example && node scripts/product-integration.mjs",
-    "test:laravel": "npm run build -w @imbria/nest-product-example && node scripts/product-integration.mjs --laravel"
+    "test:laravel": "npm run build -w @imbria/nest-product-example && node scripts/product-integration.mjs --laravel",
+    "test:dotnet": "npm run build -w @imbria/nest-product-example && node scripts/product-integration.mjs --dotnet"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1",
