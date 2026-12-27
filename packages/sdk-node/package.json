@@ -2,9 +2,13 @@
   "name": "@imbria/client",
   "version": "0.1.0",
   "type": "module",
-  "exports": "./index.mjs",
+  "exports": {
+    "types": "./index.d.ts",
+    "import": "./index.mjs"
+  },
   "private": true,
   "engines": {
     "node": ">=22"
-  }
+  },
+  "types": "./index.d.ts"
 }

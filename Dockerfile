@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/console/package.json apps/console/package.json
+COPY packages/sdk-node/package.json packages/sdk-node/package.json
+COPY examples/nest-product/package.json examples/nest-product/package.json
 RUN npm ci
 COPY apps/api/ apps/api/
 COPY apps/console/ apps/console/
@@ -16,6 +18,8 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/console/package.json apps/console/package.json
+COPY packages/sdk-node/package.json packages/sdk-node/package.json
+COPY examples/nest-product/package.json examples/nest-product/package.json
 RUN npm ci --omit=dev && npm cache clean --force && mkdir -p /app/.data && chown node:node /app/.data
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY --from=build /app/apps/console/dist apps/console/dist

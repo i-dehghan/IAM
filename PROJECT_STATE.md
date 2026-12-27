@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.9.0, product identity integration contract, built on enterprise operations.
+Version: 0.10.0, independent relying-party product example, built on the product identity contract.
 Independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -201,3 +201,30 @@ Independent repository; no production deployment or real SMS sent.
   credentials and production security/load/deployment. No production readiness
   claim. General future platform services (notification, gateway, files, business
   workflow or billing) are separate projects, not added to IAM.
+
+
+## 0.10.0 — independent product relying-party integration
+
+- 0.9.0 commit baab629 confirmed all six hosted jobs green (52072266114).
+- Independently runnable NestJS example on separate origin, confidential
+  OIDC code + PKCE, state/nonce and ID Token validation through openid-client;
+  validated product profile through typed Node SDK. Separate local SQLite
+  user table with stable organization/issuer/subject mapping and no credentials
+  or upstream tokens persisted. Locally signed, issuer/audience-specific JWT
+  and server-side session <=180s and upstream expiry, HttpOnly cookie.
+  Live authorization and central membership checks fail closed; local logout
+  removes the session without disrupting the second product.
+- Isolated integration test launched actual Imbria and two separate product
+  processes with independent signing keys and SQLite files. SSO skips second
+  credential entry. Distinct local user IDs, same subject, scope and permission
+  separation, modified/replayed callback rejection, wrong-product and tampered JWT denial,
+  logout/relogin preserving ID after username/mobile changes, current role deny and revoked membership were
+  exercised. Final local core build, HTTP regression, independent product
+  integration and production dependency audit (zero findings) passed. Hosted
+  container, browser, native DB and other checks pending at push. No schema
+  migration or live external calls.
+- Added local CI gate and documentation. No production deployment. The example
+  is not a full production product (in-memory state/session, no refresh,
+  separate product release/secret provisioning/HA/load and Laravel independent
+  integration pending). Existing SDKs for Laravel and .NET previously built
+  in CI; they are not claimed as separate live framework integrations.

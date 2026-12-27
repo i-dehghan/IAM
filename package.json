@@ -1,6 +1,6 @@
 {
   "name": "imbria-platform",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,7 +8,9 @@
   },
   "workspaces": [
     "apps/api",
-    "apps/console"
+    "apps/console",
+    "packages/sdk-node",
+    "examples/nest-product"
   ],
   "scripts": {
     "build": "npm run build -w @imbria/console && npm run build -w @imbria/api",
@@ -20,7 +22,8 @@
     "example:login": "node examples/custom-login/server.mjs",
     "worker:email": "npm run worker:email -w @imbria/api",
     "provider:check": "npm run provider:check -w @imbria/api --",
-    "worker:audit": "npm run worker:audit -w @imbria/api"
+    "worker:audit": "npm run worker:audit -w @imbria/api",
+    "test:products": "npm run build -w @imbria/nest-product-example && node scripts/product-integration.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1",

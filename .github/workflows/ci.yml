@@ -16,6 +16,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - run: npm run test:products
       - run: npm audit --omit=dev --audit-level=high
   postgres:
     runs-on: ubuntu-latest

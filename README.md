@@ -4,7 +4,9 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.9.0 – product identity/profile contract and scoped role metadata, in addition to enterprise operations. Not approved for production.**
+**0.10.0 – independently runnable NestJS relying-party integration, on the product identity contract. Not approved for production.**
+
+[Independent NestJS product example (FA)](examples/nest-product/README.md) — run `npm run test:products` after the core build.
 
 [Product integration, OIDC claims, local sessions, SDK and API (FA)](docs/api/PRODUCT_INTEGRATION_FA.md).
 

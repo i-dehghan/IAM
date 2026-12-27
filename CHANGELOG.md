@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 — independently runnable product integration
+
+- Standalone NestJS relying-party example uses confidential OIDC Code+PKCE and signed ID Token validation.
+- Separate SQLite user table keyed by organization/issuer/subject and locally signed short-lived JWT; central access token stays server-side.
+- Live authorization via Imbria product context, local logout, state replay and wrong-product token rejection.
+- Node SDK typed surface and CI integration check exercises two independent product processes and isolated databases. No central schema change.
+
 ## 0.9.0 — product identity integration contract
 
 - OIDC preferred_username and opt-in phone scope; no claim of verified mobile ownership.
