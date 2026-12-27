@@ -132,12 +132,14 @@ export class IdentityService {
     ip: string,
   ) {
     await this.throttle("password-ip:" + ip, 40, 300);
+    const u = await this.lookup(identifier);
+    // Email, mobile (including Persian digits), and username are aliases of
+    // the same identity. An attacker must not get a fresh quota per alias.
     await this.throttle(
-      "password-id:" + identifier.trim().toLowerCase(),
+      "password-id:" + (u?.id ?? normalizeMobile(identifier) ?? identifier.trim().toLowerCase()),
       8,
       300,
     );
-    const u = await this.lookup(identifier);
     const valid = await verifyPassword(password, u?.password_hash ?? dummy);
     if (!valid || !u?.enabled || !(await this.allowed(u.id, client))) {
       await audit(this.db, "login.failed", null, null, null);

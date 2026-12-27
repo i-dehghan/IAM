@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0 — security regression and identity abuse hardening
+
+- Account password throttle applies across username, email and normalized mobile aliases, while retaining the IP limit.
+- Protocol-safe referrer and content-type headers before OIDC routing, HSTS in production.
+- Added token substitution, wrong-client refresh, explicit offline consent, refresh rotation/replay and cross-alias rate tests; documented production security acceptance gate.
+
 ## 0.14.0 — console and developer portal acceptance
 
 - Responsive RTL dashboard, mobile navigation, compact metrics and scroll-contained tables; clearer loading and active navigation.

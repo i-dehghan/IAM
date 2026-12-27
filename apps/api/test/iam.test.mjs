@@ -173,6 +173,7 @@ async function login(
   mfaCode,
   clientSecret,
   scope,
+  forceConsent = false,
 ) {
   const callback =
     config.origin +
@@ -188,7 +189,7 @@ async function login(
     challenge = createHash("sha256").update(verifier).digest("base64url"),
     state = randomUUID();
   let r = await browser.request(
-    auth(client, challenge, state, callback, scope),
+    auth(client, challenge, state, callback, scope) + (forceConsent ? "&prompt=consent" : ""),
   );
   let prompted = false;
   for (let i = 0; i < 10; i++) {
@@ -263,6 +264,8 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       config.origin + "/oidc/.well-known/openid-configuration",
     );
     assert.equal(openid.status, 200);
+    assert.equal(openid.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(openid.headers.get("x-content-type-options"), "nosniff");
     const metadata = await openid.json();
     assert.equal(metadata.issuer, config.origin + "/oidc");
     assert.ok(metadata.scopes_supported.includes("phone"));
@@ -291,6 +294,12 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       a.tokens.access_token,
     );
     assert.equal(baseResponse.status, 200);
+    // ID token and refresh token are not interchangeable with access tokens.
+    for (const invalid of [a.tokens.id_token, a.tokens.refresh_token, randomBytes(32).toString("base64url"), a.tokens.access_token+"x"].filter(Boolean)) {
+      const wrong = await browser.json("/api/v1/profile",undefined,invalid);
+      assert.equal(wrong[0].status,401);
+      assert.ok(!JSON.stringify(wrong[1]).includes(member));
+    }
     assert.equal(baseResponse.headers.get("cache-control"), "no-store");
     assert.equal(baseProfile.subject, member);
     assert.equal(baseProfile.organizationId, org);
@@ -1791,6 +1800,43 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
         !metrics.includes(org),
     );
 
+    {
+    // Abuse controls: a single account's email, mobile variants and username
+    // share one quota even when attempted from different source IPs.
+    const aliasUser = randomUUID(), aliasHash = await hashPassword(pass);
+    await db.query("INSERT INTO identities(id,email,username,mobile,name,password_hash) VALUES($1,$2,$3,$4,$5,$6)",
+      [aliasUser,"alias-security@example.test","alias-security","+989000000099","Synthetic security fixture",aliasHash]);
+    await db.query("INSERT INTO memberships(organization_id,identity_id) VALUES($1,$2)",[org,aliasUser]);
+    const aliases = ["alias-security","alias-security@example.test","09000000099","۰۹۰۰۰۰۰۰۰۹۹","+989000000099"];
+    for(let i=0;i<8;i++) await assert.rejects(
+      identity.password(aliases[i%aliases.length],"incorrect-password","client-a","alias-test-"+i),
+      e=>e.getStatus()===401);
+    await assert.rejects(identity.password(aliases[4],pass,"client-a","alias-test-new-ip"),e=>e.getStatus()===429);
+
+    // Independent refresh-token rotation and replay under a synthetic account.
+    const refreshUser = randomUUID();
+    await db.query("INSERT INTO identities(id,email,username,name,password_hash) VALUES($1,$2,$3,$4,$5)",
+      [refreshUser,"refresh-security@example.test","refresh-security","Synthetic refresh fixture",aliasHash]);
+    await db.query("INSERT INTO memberships(organization_id,identity_id) VALUES($1,$2)",[org,refreshUser]);
+    const freshBrowser = new Browser();
+    const refresh = await login(freshBrowser,"client-a","refresh-security",pass,undefined,undefined,"openid profile offline_access",true);
+    assert.ok(refresh.tokens.refresh_token);
+    assert.equal((await freshBrowser.json("/api/v1/profile",undefined,refresh.tokens.refresh_token))[0].status,401);
+    const exchange = (clientId,token) => fetch(config.origin+"/oidc/token",{
+      method:"POST", headers:{"content-type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({grant_type:"refresh_token",client_id:clientId,refresh_token:token})
+    });
+    const foreign = await exchange("client-b",refresh.tokens.refresh_token);
+    assert.equal(foreign.status,400);
+    const rotated = await exchange("client-a",refresh.tokens.refresh_token);
+    assert.equal(rotated.status,200,await rotated.clone().text());
+    const next = await rotated.json();
+    assert.notEqual(next.refresh_token,refresh.tokens.refresh_token);
+    const replayRefresh = await exchange("client-a",refresh.tokens.refresh_token);
+    assert.equal(replayRefresh.status,400);
+    const invalidated = await exchange("client-a",next.refresh_token);
+    assert.equal(invalidated.status,400);
+    }
     const [revoked] = await browser.json(
       "/api/v1/sessions/revoke-all",
       {},

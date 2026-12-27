@@ -109,6 +109,15 @@ export async function createApp() {
   server.disable("x-powered-by");
   server.use(app.get(OperationsMetrics).middleware());
   if (config.production) server.set("trust proxy", 1);
+  // Apply the protocol-safe headers before the OIDC callback intercepts the
+  // request; the provider still controls its protocol-specific CSP and caching.
+  server.use((_req, res, next) => {
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (config.production)
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    next();
+  });
   // OIDC handles its own URL-encoded bodies, redirects and protocol responses.
   server.use("/oidc", app.get(OidcService).provider.callback());
   server.use(

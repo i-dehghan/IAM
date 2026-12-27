@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.14.0, independent integrations and reviewed administrative/developer portal experience.
+Version: 0.15.0, independent integrations, console and security regression acceptance.
 Independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -325,3 +325,21 @@ Independent repository; no production deployment or real SMS sent.
   external renderer. Four desktop/mobile screenshots visually reviewed; the
   mobile developer table and metric layout were refined and retested.
 - No DB migration; hosted CI pending for this revision.
+
+
+## 0.15.0 — security regression and abuse hardening
+
+- Account-level password throttling now resolves recognized login aliases to
+  the same stable identity before applying the existing count/window limit;
+  the IP limit continues to run first. Unknown identities use normalized
+  identifier buckets. No change to token lifetime or tenant policy.
+- Referrer-Policy and nosniff for protocol routes before oidc-provider;
+  HSTS enforced in production as for existing application routes.
+- Actual local HTTP regression passed including malformed and wrong-token
+  substitution, eight wrong passwords across aliases/IPs with ninth denied,
+  client-bound refresh token, explicit offline consent, rotation, replay
+  and family invalidation. Production npm dependency audit zero findings.
+  Comprehensive acceptance coverage documented in docs/security/RELEASE_GATE_FA.md.
+- No DB schema change, external provider usage or claim of independent
+  penetration testing. Native PostgreSQL / hosted CI verification pending
+  at this checkpoint.
