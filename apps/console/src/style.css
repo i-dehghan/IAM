@@ -582,3 +582,46 @@ td {
     width: 100%;
   }
 }
+
+/* Shared console interaction and responsive refinements. */
+:root {
+  --primary: #08717c;
+  --muted: #596c83;
+}
+.nav-list { display:flex; flex-direction:column; gap:5px; }
+.nav-list .nav { width:100%; min-height:44px; flex-shrink:0; }
+.sidebar .brand { margin-bottom:26px; }
+.sidebar .side-bottom { flex-shrink:0; }
+.sidebar .logout { flex-shrink:0; }
+.sidebar-backdrop { display:none; }
+.workspace { margin-inline:auto; min-width:0; }
+.welcome { box-shadow:0 12px 30px #173a4a19; min-height:156px; }
+.welcome h2 { line-height:1.55; }
+.metric { min-width:0; min-height:107px; gap:14px; align-items:flex-start; flex-direction:row-reverse; text-align:right; }
+.metric svg { flex:none; background:#e9f5f5; border-radius:12px; box-sizing:content-box; padding:10px; }
+.metric small { color:#596c83; }
+.metrics { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.panel { min-width:0; }
+.table-scroll { max-width:100%; border:1px solid var(--border); border-radius:12px; }
+.table-scroll tbody tr:last-child td { border-bottom:0; }
+.table-scroll tbody tr:hover { background:#f7fafc; }
+.workspace-loading, .dp-loading { display:flex; align-items:center; gap:10px; padding:11px 15px; margin-bottom:14px; border-radius:10px; background:#e9f4f4; color:#07505a; font-size:13px; }
+.loading-dot { width:9px; height:9px; border-radius:50%; flex:none; background:#12979e; animation:loading-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes loading-pulse { to { opacity:.3; } }
+.workspace-body[aria-busy="true"] { opacity:.55; pointer-events:none; }
+@media(prefers-reduced-motion:reduce) { .loading-dot { animation:none; } }
+@media(max-width:1100px) { .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:850px) {
+  .sidebar.open { box-shadow:-12px 0 42px #111c324d; }
+  .sidebar-backdrop { display:block; position:fixed; z-index:8; inset:0; width:100%; height:100%; border-radius:0; background:#101f3890; }
+  .top { align-items:center; }
+  .layout { grid-template-columns:minmax(0,1fr); }
+  .metric { padding:14px; min-height:92px; gap:8px; }
+  .metric svg { padding:7px; width:18px; height:18px; }
+}
+@media(max-width:360px) {
+  .metrics { grid-template-columns:minmax(0,1fr); }
+  .tenant-select { min-width:0; }
+}
+.table-scroll table:has(th:nth-child(4)) { min-width:600px; }
+.table-scroll td { word-break:normal; }

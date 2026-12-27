@@ -84,6 +84,13 @@ await db.query("INSERT INTO assignments(identity_id,role_id) VALUES($1,$2)", [
   member,
   productRole,
 ]);
+const otherOrg = randomUUID();
+await db.query("INSERT INTO organizations(id,slug,name) VALUES($1,'other-browser','یادگار آزمایشی')", [otherOrg]);
+await db.query("INSERT INTO memberships(organization_id,identity_id,org_admin) VALUES($1,$2,true)", [otherOrg,id]);
+await db.query("INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris) VALUES($1,$2,$3,$4,$5)", [
+  "tenant-other", otherOrg, "محصول سازمان دیگر",
+  JSON.stringify([config.origin+"/other/callback"]), JSON.stringify([config.origin+"/other"])
+]);
 const out = resolve(process.env.IAM_BROWSER_ARTIFACTS ?? "browser-artifacts");
 mkdirSync(out, { recursive: true });
 const renderer = createRenderer(config.origin);
@@ -113,7 +120,42 @@ try {
   await page
     .getByRole("option", { name: "شرکت آزمایشی" })
     .waitFor({ state: "attached" });
+  await page.getByLabel("سازمان فعال").selectOption(org);
+  await page.locator(".workspace-body[aria-busy=false]").waitFor();
   await page.screenshot({ path: join(out, "dashboard.png"), fullPage: true });
+  await page.getByRole("button", {name:"محصولات و Clientها"}).click();
+  async function raceSwitch(targetPage, label, endpoint, expected) {
+    let release, started;
+    const wait = new Promise(r=>release=r), arrived = new Promise(r=>started=r);
+    const pattern = "**" + endpoint + otherOrg + "/applications";
+    await targetPage.route(pattern, async route => {
+      const response = await route.fetch();
+      started();
+      await wait;
+      await route.fulfill({response});
+    });
+    try {
+      await targetPage.getByLabel(label).selectOption(otherOrg);
+      await Promise.race([arrived,new Promise((_,reject)=>setTimeout(()=>reject(new Error("delayed route not observed")),10000))]);
+      await targetPage.getByLabel(label).selectOption(org);
+      await expected.waitFor();
+      const completed = targetPage.waitForResponse(r=>r.url().includes(endpoint+otherOrg+"/applications"));
+      release();
+      await completed;
+      await targetPage.waitForTimeout(100);
+      assert.equal(await targetPage.getByText("محصول سازمان دیگر",{exact:true}).count(),0);
+      assert.equal(await targetPage.getByLabel(label).inputValue(),org);
+    } finally { release(); await targetPage.unroute(pattern); }
+  }
+  await raceSwitch(page,"سازمان فعال","/api/v1/organizations/", page.getByText("client-a",{exact:true}).first());
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole("button",{name:"باز کردن منو"}).click();
+  await page.getByRole("button",{name:"نمای کلی"}).click();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
+  assert.equal(await page.getByRole("button",{name:"باز کردن منو"}).getAttribute("aria-expanded"),"false");
+  await page.screenshot({path:join(out,"admin-mobile.png"),fullPage:true});
+  await page.setViewportSize({width:1440,height:940});
+
   await page
     .getByRole("button", { name: "ارائه‌دهندگان هویت و اعلان" })
     .click();
@@ -197,6 +239,7 @@ try {
   await portalPage
     .getByRole("heading", { name: "مدیریت اتصال سرویس‌ها" })
     .waitFor();
+  await portalPage.getByLabel("سازمان پرتال").selectOption(org);
   await portalPage
     .getByLabel("محصول مقصد", { exact: true })
     .selectOption("client-a");
@@ -234,7 +277,14 @@ try {
     path: join(out, "developer-portal.png"),
     fullPage: true,
   });
+  await portalPage.getByRole("button",{name:"OAuth Clients"}).click();
+  await raceSwitch(portalPage,"سازمان پرتال","/api/v1/developer/organizations/", portalPage.getByText("client-a",{exact:true}).first());
+  await portalPage.setViewportSize({width:390,height:844});
+  await portalPage.getByRole("button",{name:"کلیدهای API"}).click();
+  assert.ok(await portalPage.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
+  await portalPage.screenshot({path:join(out,"developer-mobile.png"),fullPage:true});
   await portalPage.close();
+  console.log("Browser: both panels mobile width and delayed tenant response isolation verified.");
   console.log(
     "Browser: separate developer portal, scoped API key issuance and use verified.",
   );

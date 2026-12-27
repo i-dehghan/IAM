@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0 — console and developer portal acceptance
+
+- Responsive RTL dashboard, mobile navigation, compact metrics and scroll-contained tables; clearer loading and active navigation.
+- Generation-scoped organization/application requests prevent late data, permissions or one-time keys appearing under a different selected tenant.
+- Chromium desktop/mobile race simulation and full user workflow acceptance.
+
 ## 0.13.0 — independent ASP.NET Core relying party
 
 - ASP.NET Core 8 standard OIDC middleware, confidential Code+PKCE, explicit RS256/JWKS signature validation and .NET SDK product context.

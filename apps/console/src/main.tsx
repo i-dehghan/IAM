@@ -880,7 +880,29 @@ function Console({ user }: { user: User }) {
     [access, setAccess] = useState<Row>(),
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
-    [mobileNav, setMobileNav] = useState(false);
+    [mobileNav, setMobileNav] = useState(false),
+    [orgLoading, setOrgLoading] = useState(false);
+  const scope = useRef({ org: "", app: "", epoch: 0, page: 0 });
+  const orgRequest = useRef(0), rolesRequest = useRef(0);
+  function chooseApp(value: string) {
+    if (scope.current.app === value) return;
+    scope.current.app = value;
+    ++rolesRequest.current;
+    setApp(value);
+    setRoles([]);
+    setAssignments([]);
+  }
+  function chooseOrg(value: string) {
+    if (scope.current.org === value) return;
+    scope.current.org = value;
+    ++scope.current.epoch;
+    ++orgRequest.current;
+    chooseApp("");
+    setOrg(value);
+    setApps([]); setMembers([]); setEvents([]); setGroups([]); setInvites([]);
+    setNewClientSecret(undefined); setError(""); setMessage("");
+    setOrgLoading(Boolean(value));
+  }
   const api = (p: string, method = "GET", body?: Row) =>
     json("/api/v1" + p, {
       method,
@@ -894,34 +916,39 @@ function Console({ user }: { user: User }) {
   async function refreshOrgs() {
     const o = await api("/organizations");
     setOrgs(o);
-    setOrg((v) => (o.some((x: Row) => x.id === v) ? v : (o[0]?.id ?? "")));
+    chooseOrg(o.some((x: Row) => x.id === scope.current.org) ? scope.current.org : (o[0]?.id ?? ""));
   }
   async function refreshOrg() {
-    if (!org) return;
-    const [a, m, e] = await Promise.all([
-      api(orgPath + "/applications"),
-      api(orgPath + "/users"),
-      api(orgPath + "/audit"),
-    ]);
-    setApps(a);
-    setMembers(m);
-    setEvents(e);
-    api(orgPath + "/groups")
-      .then(setGroups)
-      .catch(() => setGroups([]));
-    api(orgPath + "/invitations")
-      .then(setInvites)
-      .catch(() => setInvites([]));
-    setApp((v) => (a.some((x: Row) => x.id === v) ? v : (a[0]?.id ?? "")));
+    if (!org || scope.current.org !== org) return;
+    const generation = scope.current.epoch, request = ++orgRequest.current;
+    const current = () => scope.current.epoch === generation && orgRequest.current === request;
+    setOrgLoading(true);
+    try {
+      const [a, m, e, g, i] = await Promise.all([
+        api(orgPath + "/applications"),
+        api(orgPath + "/users"),
+        api(orgPath + "/audit"),
+        api(orgPath + "/groups").catch(() => []),
+        api(orgPath + "/invitations").catch(() => []),
+      ]);
+      if (!current()) return;
+      setApps(a); setMembers(m); setEvents(e); setGroups(g); setInvites(i);
+      chooseApp(a.some((x: Row) => x.id === scope.current.app) ? scope.current.app : (a[0]?.id ?? ""));
+    } catch (e) {
+      if (current()) setError((e as Error).message);
+    } finally { if (current()) setOrgLoading(false); }
   }
   async function refreshRoles() {
-    if (!app || !org) return;
-    const [r, a] = await Promise.all([
-      api(orgPath + "/applications/" + app + "/roles"),
-      api(orgPath + "/applications/" + app + "/assignments"),
-    ]);
-    setRoles(r);
-    setAssignments(a);
+    if (!app || !org || scope.current.org !== org || scope.current.app !== app) return;
+    const generation = scope.current.epoch, request = ++rolesRequest.current;
+    const current = () => scope.current.epoch === generation && rolesRequest.current === request;
+    try {
+      const [r, a] = await Promise.all([
+        api(orgPath + "/applications/" + app + "/roles"),
+        api(orgPath + "/applications/" + app + "/assignments"),
+      ]);
+      if (current()) { setRoles(r); setAssignments(a); }
+    } catch(e) { if (current()) setError((e as Error).message); }
   }
   useEffect(() => {
     api("/me")
@@ -963,18 +990,10 @@ function Console({ user }: { user: User }) {
         .catch(() => {});
   }, []);
   useEffect(() => {
-    setApps([]);
-    setMembers([]);
-    setEvents([]);
-    setApp("");
-    setRoles([]);
-    setAssignments([]);
-    refreshOrg().catch((e) => setError(e.message));
+    refreshOrg();
   }, [org]);
   useEffect(() => {
-    setRoles([]);
-    setAssignments([]);
-    refreshRoles().catch((e) => setError(e.message));
+    refreshRoles();
   }, [app, org]);
   async function mutate(
     p: string,
@@ -982,27 +1001,33 @@ function Console({ user }: { user: User }) {
     method = "POST",
     refresh = refreshOrg,
   ) {
+    const generation = scope.current.epoch;
     setError("");
     setMessage("");
     try {
       await api(p, method, b);
+      if (scope.current.epoch !== generation) return;
       await refresh();
-      setMessage("تغییرات ذخیره شد.");
+      if (scope.current.epoch === generation) setMessage("تغییرات ذخیره شد.");
     } catch (e) {
-      setError((e as Error).message);
+      if (scope.current.epoch === generation) setError((e as Error).message);
     }
   }
   async function createOAuth(p: string, b: Row) {
     setError("");
     setMessage("");
     setNewClientSecret(undefined);
+    const generation = scope.current.epoch, page = scope.current.page;
+    const current = () => scope.current.epoch === generation && scope.current.page === page;
     try {
       const x = await api(p, "POST", b);
+      if (!current()) return;
       await refreshOrg();
+      if (!current()) return;
       if (x.clientSecret) setNewClientSecret(x);
       setMessage("تغییرات ذخیره شد.");
     } catch (e) {
-      setError((e as Error).message);
+      if (current()) setError((e as Error).message);
     }
   }
   useEffect(() => {
@@ -1081,11 +1106,15 @@ function Console({ user }: { user: User }) {
       <aside className={mobileNav ? "sidebar open" : "sidebar"}>
         <Brand />
         <div className="nav-caption">فضای مدیریت</div>
+        <nav aria-label="ناوبری مدیریت" className="nav-list">
         {menu.map(([key, label, Icon]) => (
           <button
             key={key}
             className={"nav " + (key === tab ? "active" : "")}
+            aria-current={key === tab ? "page" : undefined}
             onClick={() => {
+              ++scope.current.page;
+              setNewClientSecret(undefined);
               setTab(key);
               setMobileNav(false);
             }}
@@ -1094,6 +1123,7 @@ function Console({ user }: { user: User }) {
             {label}
           </button>
         ))}
+        </nav>
         <div className="side-bottom">
           <div className="user-avatar">{me?.name?.slice(0, 1) ?? "A"}</div>
           <div>
@@ -1108,10 +1138,13 @@ function Console({ user }: { user: User }) {
           <LogOut size={18} /> خروج از حساب
         </button>
       </aside>
+      {mobileNav && <button className="sidebar-backdrop" aria-label="بستن منو" onClick={() => setMobileNav(false)} />}
       <main className="workspace">
         <header className="top">
           <button
             className="menu-toggle"
+            aria-label="باز کردن منو"
+            aria-expanded={mobileNav}
             onClick={() => setMobileNav(!mobileNav)}
           >
             <Menu />
@@ -1125,7 +1158,7 @@ function Console({ user }: { user: User }) {
             <select
               aria-label="سازمان فعال"
               value={org}
-              onChange={(e) => setOrg(e.target.value)}
+              onChange={(e) => chooseOrg(e.target.value)}
             >
               <option value="">انتخاب سازمان</option>
               {orgs.map((o) => (
@@ -1136,13 +1169,15 @@ function Console({ user }: { user: User }) {
             </select>
           </div>
         </header>
+        {orgLoading && <div className="workspace-loading" role="status"><span className="loading-dot" /> در حال دریافت اطلاعات سازمان…</div>}
         {error && <Notice>{error}</Notice>}
         {message && (
-          <div className="success">
+          <div className="success" role="status">
             <CheckCircle2 size={18} />
             {message}
           </div>
         )}
+        <div key={org} className="workspace-body" aria-busy={orgLoading} inert={orgLoading ? true : undefined}>
         {tab === "dashboard" && (
           <>
             <div className="welcome">
@@ -1427,7 +1462,7 @@ function Console({ user }: { user: User }) {
                 <h3>نقش گروه در محصول</h3>
                 <label>
                   محصول
-                  <select value={app} onChange={(e) => setApp(e.target.value)}>
+                  <select value={app} onChange={(e) => chooseApp(e.target.value)}>
                     {apps
                       .filter((a) => a.auth_type !== "machine")
                       .map((a) => (
@@ -1705,7 +1740,7 @@ function Console({ user }: { user: User }) {
             <h2>کنترل دسترسی محصول</h2>
             <label>
               محصول
-              <select value={app} onChange={(e) => setApp(e.target.value)}>
+              <select value={app} onChange={(e) => chooseApp(e.target.value)}>
                 <option value="">انتخاب</option>
                 {apps.map((a) => (
                   <option value={a.id} key={a.id}>
@@ -1931,6 +1966,7 @@ function Console({ user }: { user: User }) {
             </button>
           </section>
         )}
+        </div>
       </main>
     </div>
   );

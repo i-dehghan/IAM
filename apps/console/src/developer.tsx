@@ -1,4 +1,4 @@
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, useEffect, useRef, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -34,7 +34,24 @@ export function DeveloperPortal({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [revealed, setRevealed] = useState<Row>(),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useState(""),
+    [loading, setLoading] = useState(false);
+  const scope = useRef({org: "", app: "", epoch: 0, page: 0});
+  const orgRequest = useRef(0), scopesRequest = useRef(0), running = useRef(false);
+  function chooseApp(value: string) {
+    if (scope.current.app === value) return;
+    scope.current.app = value;
+    ++scopesRequest.current;
+    setApp(value); setScopeOptions([]); setSelected([]);
+  }
+  function chooseOrg(value: string) {
+    if (scope.current.org === value) return;
+    scope.current.org = value;
+    ++scope.current.epoch; ++orgRequest.current;
+    chooseApp("");
+    setOrg(value); setApps([]); setKeys([]); setRevealed(undefined);
+    setError(""); setNotice(""); setLoading(Boolean(value));
+  }
   const api = async (path: string, body?: Row) => {
     const r = await fetch("/api/v1/developer" + path, {
       method: body ? "POST" : "GET",
@@ -51,58 +68,49 @@ export function DeveloperPortal({
   };
   const root = "/organizations/" + org;
   async function refresh() {
-    if (!org) return;
-    const [a, k] = await Promise.all([
-      api(root + "/applications"),
-      api(root + "/api-keys"),
-    ]);
-    setApps(a);
-    setKeys(k);
-    setApp((v) =>
-      a.some((x: Row) => x.id === v && x.auth_type !== "machine")
-        ? v
-        : (a.find((x: Row) => x.auth_type !== "machine" && x.enabled)?.id ??
-          ""),
-    );
+    if (!org || scope.current.org !== org) return;
+    const generation = scope.current.epoch, request = ++orgRequest.current;
+    const current = () => scope.current.epoch === generation && orgRequest.current === request;
+    setLoading(true);
+    try {
+      const [a, k] = await Promise.all([
+        api(root + "/applications"),
+        api(root + "/api-keys"),
+      ]);
+      if (!current()) return;
+      setApps(a); setKeys(k);
+      chooseApp(a.some((x: Row) => x.id === scope.current.app && x.auth_type !== "machine" && x.enabled)
+        ? scope.current.app : (a.find((x: Row) => x.auth_type !== "machine" && x.enabled)?.id ?? ""));
+    } catch (e) { if (current()) setError((e as Error).message); }
+    finally { if (current()) setLoading(false); }
   }
   useEffect(() => {
-    api("/organizations")
-      .then((a) => {
-        setOrgs(a);
-        setOrg(a[0]?.id ?? "");
-      })
+    api("/organizations").then((a) => { setOrgs(a); chooseOrg(a[0]?.id ?? ""); })
       .catch((e) => setError(e.message));
   }, []);
+  useEffect(() => { void refresh(); }, [org]);
   useEffect(() => {
-    setApps([]);
-    setKeys([]);
-    setScopeOptions([]);
-    setSelected([]);
-    setRevealed(undefined);
-    refresh().catch((e) => setError(e.message));
-  }, [org]);
-  useEffect(() => {
-    setSelected([]);
-    setScopeOptions([]);
-    if (org && app)
-      api(root + "/applications/" + app + "/scopes")
-        .then(setScopeOptions)
-        .catch((e) => setError(e.message));
+    if (!org || !app || scope.current.org !== org || scope.current.app !== app) return;
+    const generation = scope.current.epoch, request = ++scopesRequest.current;
+    const current = () => scope.current.epoch === generation && scopesRequest.current === request;
+    api(root + "/applications/" + app + "/scopes")
+      .then(x => { if (current()) setScopeOptions(x); })
+      .catch(e => { if (current()) setError(e.message); });
   }, [org, app]);
   async function mutate(path: string, body: Row, show = false) {
-    setBusy(true);
-    setError("");
-    setNotice("");
+    if (running.current || scope.current.org !== org) return;
+    running.current = true;
+    const generation = scope.current.epoch, page = scope.current.page;
+    const current = () => scope.current.epoch === generation && scope.current.page === page;
+    setBusy(true); setError(""); setNotice("");
     try {
       const result = await api(path, body);
+      if (scope.current.epoch === generation) await refresh();
+      if (!current()) return;
       if (show) setRevealed(result);
-      await refresh();
       setNotice("تغییرات ثبت شد.");
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    } catch (e) { if (current()) setError((e as Error).message); }
+    finally { running.current = false; setBusy(false); }
   }
   function form(
     e: FormEvent<HTMLFormElement>,
@@ -147,7 +155,9 @@ export function DeveloperPortal({
           <button
             key={v}
             className={"dp-nav " + (tab === v ? "active" : "")}
+            aria-current={tab === v ? "page" : undefined}
             onClick={() => {
+              ++scope.current.page;
               setTab(v);
               setRevealed(undefined);
             }}
@@ -156,7 +166,7 @@ export function DeveloperPortal({
             {label}
           </button>
         ))}
-        <button className="dp-nav" onClick={onLogout}>
+        <button className="dp-nav dp-logout" onClick={onLogout}>
           <LogOut size={18} /> خروج از پرتال
         </button>
       </aside>
@@ -171,7 +181,7 @@ export function DeveloperPortal({
             <select
               aria-label="سازمان پرتال"
               value={org}
-              onChange={(e) => setOrg(e.target.value)}
+              onChange={(e) => chooseOrg(e.target.value)}
             >
               <option value="">انتخاب سازمان</option>
               {orgs.map((o) => (
@@ -188,6 +198,7 @@ export function DeveloperPortal({
             به‌روزرسانی مصرف
           </button>
         </header>
+        {loading && <div className="dp-loading" role="status"><span className="loading-dot" /> در حال دریافت اطلاعات سازمان…</div>}
         {error && (
           <div role="alert" className="notice">
             {error}
@@ -198,6 +209,7 @@ export function DeveloperPortal({
             {notice}
           </div>
         )}
+        <div key={org} aria-busy={loading || busy} inert={loading || busy ? true : undefined}>
         <div className="dp-hero flex justify-between items-center gap-4 mb-5">
           <div>
             <p className="text-xs tracking-widest">SECURE INTEGRATIONS</p>
@@ -214,7 +226,7 @@ export function DeveloperPortal({
             className="hidden sm:block"
           />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+        <div className="dp-metrics grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
           {[
             [active.length, "کلید فعال", KeyRound],
             [apps.length, "محصول", Code2],
@@ -265,7 +277,7 @@ export function DeveloperPortal({
                   <select
                     aria-label="محصول مقصد"
                     value={app}
-                    onChange={(e) => setApp(e.target.value)}
+                    onChange={(e) => chooseApp(e.target.value)}
                     required
                   >
                     <option value="">انتخاب</option>
@@ -541,9 +553,11 @@ export function DeveloperPortal({
               >
                 راهنمای API Key و مصرف
               </a>
+              <a className="dp-secondary p-4 rounded-lg" href="https://github.com/i-dehghan/IAM/tree/main/examples/dotnet-product" target="_blank" rel="noreferrer">نمونه اتصال ASP.NET Core</a>
             </div>
           </section>
         )}
+        </div>
       </main>
       <Dialog.Root
         open={!!(revealed?.key || revealed?.clientSecret)}

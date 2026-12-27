@@ -218,3 +218,39 @@
 .dp-content header label {
   flex-direction: row;
 }
+
+/* Align developer and platform console spacing, typography and responsive behavior. */
+.developer-page { grid-template-columns:245px minmax(0,1fr); }
+.dp-sidebar { position:sticky; top:0; height:100vh; display:flex; flex-direction:column; gap:4px; overflow:auto; }
+.dp-nav { min-height:44px; flex-shrink:0; }
+.dp-logout { margin-top:auto; color:#f5a6ac; border-top:1px solid var(--dp-border); border-radius:0; }
+.dp-content { min-width:0; align-self:start; margin-inline:auto; margin-block:0; }
+.dp-content header label { min-width:0; }
+.dp-hero { box-shadow:0 12px 30px #060e1b45; min-height:150px; }
+.dp-metric { min-width:0; }
+.dp-panel { min-width:0; }
+.developer-page .table-scroll { border-color:var(--dp-border); }
+.developer-page .table-scroll tbody tr:hover { background:#202e45; }
+.developer-page .dp-loading { background:#1b3c4b; color:#a0f4e8; }
+.developer-page .dp-content > [aria-busy="true"] { opacity:.55; pointer-events:none; }
+.developer-page .panel { background:var(--dp-panel); border-color:var(--dp-border); }
+.developer-page .form-grid { border-color:var(--dp-border); }
+.developer-page .dp-panel form button { justify-self:start; align-self:end; min-height:44px; }
+@media(max-width:850px) {
+  .developer-page { grid-template-columns:minmax(0,1fr); }
+  .dp-sidebar { position:static; height:auto; flex-direction:row; min-width:0; overflow:visible; }
+  .dp-nav { font-size:13px; padding:9px 10px; }
+  .dp-nav svg { width:17px; height:17px; }
+  .dp-logout { margin-top:0; border-top:0; }
+  .dp-content header > label { flex:1 1 190px; }
+}
+.developer-page .table-scroll table { min-width:720px; }
+.developer-page .table-scroll td { min-width:90px; overflow-wrap:normal; }
+.developer-page .table-scroll td:last-child { min-width:125px; }
+@media(max-width:600px) {
+  .dp-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+  .dp-metric { padding:10px; min-height:110px; }
+  .dp-metric strong { font-size:23px; padding:3px 0; }
+  .dp-metric small { font-size:11px; line-height:1.55; display:block; }
+  .dp-metric svg { width:19px; height:19px; }
+}

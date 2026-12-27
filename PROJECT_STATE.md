@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.13.0, independent NestJS, Laravel and ASP.NET Core relying-party examples.
+Version: 0.14.0, independent integrations and reviewed administrative/developer portal experience.
 Independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -308,3 +308,20 @@ Independent repository; no production deployment or real SMS sent.
 - Sample local in-memory ticket store and ephemeral Data Protection are not
   production-certified; deployment requires independent persistent keys and
   secure distributed ticket storage. Hosted CI pending for this revision.
+
+
+## 0.14.0 — portal and management console review
+
+- Retain the existing brand and RTL/Vazirmatn. Improve hierarchy, focus and
+  navigation, mobile menu dismissal, compact cards, contained horizontal table
+  scrolling, loading status and responsive dark developer portal.
+- Organization and application switches clear old data immediately; sequence and
+  generation checks reject delayed responses and old secret reveals. Scoped
+  form state resets on tenant change; in-flight developer mutations cannot
+  issue duplicate requests. Server-side ACL remains authoritative.
+- React production build and full Chromium desktop/mobile acceptance passed,
+  including delayed previous-tenant response in both panels, 390px document
+  width, scoped API key creation/use, identity onboarding, MFA, SSO and
+  external renderer. Four desktop/mobile screenshots visually reviewed; the
+  mobile developer table and metric layout were refined and retested.
+- No DB migration; hosted CI pending for this revision.
