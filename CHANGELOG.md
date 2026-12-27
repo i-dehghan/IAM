@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0 — replica resilience and measured acceptance
+
+- Recover idle PostgreSQL pool interruptions without an unhandled process error.
+- Two independent API replicas and isolated native PostgreSQL through local round-robin and failure proxy; SSO, 300 concurrent profile checks, replica restart, DB outage/503/recovery and current ACL verified.
+- Native PostgreSQL CI adds the replica gate; document local measurements and remaining production readiness conditions.
+
 ## 0.15.0 — security regression and identity abuse hardening
 
 - Account password throttle applies across username, email and normalized mobile aliases, while retaining the IP limit.

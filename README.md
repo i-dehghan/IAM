@@ -4,7 +4,7 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.15.0 – tenant-bound SSO, independent NestJS, Laravel and ASP.NET Core relying parties. Not approved for production.**
+**0.16.0 – tenant-bound SSO, independent NestJS/Laravel/ASP.NET Core integrations and multi-replica laboratory acceptance. Not approved for production.**
 
 SSO only within the same tenant (organizationId); different tenant requires fresh authentication. Even same-tenant clients must obtain their own tokens.
 

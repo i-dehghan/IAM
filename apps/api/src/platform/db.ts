@@ -78,14 +78,18 @@ export class Database implements Sql, OnModuleDestroy {
   private pool?: Pool;
   private local?: PGlite;
   constructor() {
-    if (config.databaseUrl)
+    if (config.databaseUrl) {
       this.pool = new Pool({
         connectionString: config.databaseUrl,
         max: 10,
         connectionTimeoutMillis: 3000,
         statement_timeout: 10000,
       });
-    else {
+      // pg emits an error on idle sockets interrupted by database failover.
+      // An unhandled event would terminate the API instead of allowing the
+      // pool to reconnect and readiness to recover. Never print credentials.
+      this.pool.on("error", () => console.warn("PostgreSQL idle connection interrupted"));
+    } else {
       mkdirSync(config.dataDir, { recursive: true });
       this.local = new PGlite(
         process.env.IAM_TEST_DB === "memory"

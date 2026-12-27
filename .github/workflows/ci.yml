@@ -55,6 +55,7 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: node scripts/backup-restore-ci.mjs
+      - run: node scripts/replica-acceptance.mjs
   container:
     runs-on: ubuntu-latest
     env:

@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.15.0, independent integrations, console and security regression acceptance.
+Version: 0.16.0, independent integrations, UI/security review and multi-replica laboratory acceptance.
 Independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -16,12 +16,14 @@ Independent repository; no production deployment or real SMS sent.
 - Verified locally: TypeScript builds, HTTP OIDC acceptance covering discovery,
   credential login, grant replay rejection, shared SSO session across two clients,
   permission separation, management isolation, sandbox OTP session revocation, and parallel fake SMS outbox dispatch with unknown-outcome suppression. Real Chromium desktop/mobile acceptance passed: admin login and navigation, isolated sandbox OTP manually entered by a second browser, and SSO across two distinct clients.
-- Not yet verified: live Google/Kavenegar,
-  full production security and operational gates.
-- Deployment boundaries: modular Nest core and independent Notification worker via transactional outbox; Audit extraction proposed. See ADR 0001.
-- Next: baseline 0.1.0 CI had all three jobs green on 08f5160; current revision CI pending; notification reconciliation, Audit extraction, more user lifecycle and federation/security acceptance,
-  SDK examples for .NET/PHP/Node and SaaS onboarding. Do not treat 0.3 as a
-  production-certified IAM solution.
+- Not yet verified: live Google/Kavenegar/SMTP, independent penetration
+  test, real infrastructure HA/load/operational gates and pilot deployment.
+- Deployment boundaries: modular Nest core, independent Notification and Audit
+  workers via transactional outbox. See ADR 0001.
+- Next: verify current 0.16.0 hosted CI. Provision authorized sandbox
+  infrastructure and real provider configuration; onboard first actual product,
+  measure destination load, perform independent security assessment, then
+  release 1.0. No production deployment until operator acceptance.
 
 ## 0.2.0 — login UI integration
 
@@ -343,3 +345,23 @@ Independent repository; no production deployment or real SMS sent.
 - No DB schema change, external provider usage or claim of independent
   penetration testing. Native PostgreSQL / hosted CI verification pending
   at this checkpoint.
+
+
+## 0.16.0 — two-replica resilience and measured acceptance
+
+- Native PostgreSQL 17.12 full HTTP/security regression passed, including
+  the new refresh and account-alias controls. React/Nest production build,
+  Chromium and mixed .NET acceptance passed earlier in this work sequence.
+- pg pool idle socket interruption handled without a process-ending unhandled
+  error. A new isolated integration gate starts two independent API processes
+  using shared issuer/key file and a native PostgreSQL database, round-robin
+  without sticky sessions. Tenant isolation and central ACL remain intact.
+- Actual 300/300 protected profile requests at concurrency 20, 41.9 req/s,
+  p50 500ms and p95 880ms in this test computer. Node restart, simulated DB
+  connection outage on the disposable TCP proxy (both readiness 503 and
+  protected API denied), reconnection without API restart, live deny and
+  revocation all passed. No DB server outage induced or previous data removed.
+- Added native PostgreSQL CI gate and runbook. Local numbers are not a
+  production SLA. Destination TLS, HA database, real provider credentials,
+  measured capacity and independent security assessment still require
+  authorized infrastructure. Hosted exact-revision CI pending at push.
