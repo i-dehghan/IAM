@@ -24,7 +24,10 @@ import {
 } from "lucide-react";
 import "@fontsource/vazirmatn/400.css";
 import "@fontsource/vazirmatn/700.css";
+import "../shared/ui/tokens.css";
 import "./style.css";
+import { ThemeToggle } from "../shared/ui/primitives";
+import { PRODUCT_NAME } from "../brand";
 
 const route = "/sandbox-inbox";
 const client = new UserManager({
@@ -78,7 +81,7 @@ function Brand() {
       </div>
       <div>
         <strong>
-          Imbria <b>Inbox</b>
+          {PRODUCT_NAME} <b>Inbox</b>
         </strong>
         <small>صندوق پیامک توسعه</small>
       </div>
@@ -261,7 +264,7 @@ function App() {
     return (
       <main className="welcome">
         <div className="login-card">
-          <Brand />
+          <div className="inbox-login-header"><Brand /><ThemeToggle /></div>
           <div className="chip">
             <span /> DEV / SANDBOX
           </div>
@@ -299,6 +302,7 @@ function App() {
       <header>
         <Brand />
         <div className="top-actions">
+          <ThemeToggle />
           <div className="chip">
             <span /> DEV / SANDBOX
           </div>

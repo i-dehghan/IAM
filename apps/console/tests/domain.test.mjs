@@ -44,3 +44,28 @@ test('extracted domain and application modules do not import presentation or fet
     }
   }
 });
+
+test('brand appearance is allowlisted and tenant accent accepts six-digit hex only',async()=>{
+  const {parseAppearance,safeTenantAccent}=await import('../src/shared/ui/appearance.ts');
+  assert.deepEqual(parseAppearance('indigo','compact'),{palette:'indigo',density:'compact'});
+  assert.deepEqual(parseAppearance('url(https://attacker.invalid)','css'),{palette:'teal',density:'comfortable'});
+  assert.equal(safeTenantAccent('#AABBCC'),'#AABBCC');
+  for(const x of ['red','#fff','url(https://attacker.invalid)','#aabbcc;display:none',undefined,123]) assert.equal(safeTenantAccent(x),undefined);
+});
+
+test('authored palette text and primary button contrast meet WCAG AA text threshold',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const css=await readFile(new URL('../src/shared/ui/tokens.css',import.meta.url),'utf8');
+  function luminance(hex) {
+    const channels=hex.slice(1).match(/../g).map(value=>parseInt(value,16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+    return channels.reduce((sum,value,index)=>sum+value*[0.2126,0.7152,0.0722][index],0);
+  }
+  function contrast(a,b){const x=luminance(a),y=luminance(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);}
+  const palettes=css.match(/:root[^{}]*\{[^}]*--primary:#[0-9a-f]{6}[^}]*\}/gi);
+  assert.equal(palettes.length,6);
+  for(const palette of palettes){
+    const value=key=>palette.match(new RegExp('--'+key+':(#[0-9a-f]{6})','i'))?.[1];
+    assert.ok(contrast(value('primary'),'#ffffff')>=4.5,palette);
+    assert.ok(contrast(value('accent-text'),value('accent-soft'))>=4.5,palette);
+  }
+});

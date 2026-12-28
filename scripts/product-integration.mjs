@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { decodeJwt } from "jose";
+import { createBffClient } from "@imbria/client/bff";
 const mixed =
   process.argv.includes("--laravel") || process.env.IMBRIA_TEST_LARAVEL === "1";
 const dotnet = process.argv.includes("--dotnet");
@@ -274,6 +275,22 @@ try {
   assert.ok(payA.exp <= aFirst.profile.identity.tokenExpiresAt);
   assert.ok(!JSON.stringify(aFirst.profile).includes("access_token"));
   assert.equal((await browser.fetch(a + "/api/protected")).status, 200);
+  // The headless browser transport provides only local session cookies, never an upstream token.
+  const bffPrefix=a+"/imbria-bff";
+  const {csrfToken}=await (await browser.fetch(bffPrefix+"/csrf")).json();
+  const bff=createBffClient({origin:a,csrfToken:()=>csrfToken,transport:(url,init)=>
+    browser.fetch(url,{...init,headers:{...init.headers,origin:a}})});
+  const profile=await bff.identity.profile();
+  assert.equal(profile.application, "product-orders");
+  assert.equal((await bff.acl.permissions()).organizationId,profile.organizationId);
+  assert.equal((await bff.acl.check("orders.read")).allowed,true);
+  assert.equal((await bff.acl.check("tickets.read")).allowed,false);
+  assert.equal((await bff.acl.check("unknown.permission")).allowed,false);
+  assert.equal(typeof (await bff.entitlements.checkModule("unknown")).planAllowed,"boolean");
+  assert.ok(Array.isArray(await bff.entitlements.activePlans()));
+  await assert.rejects(bff.tenants.list(),e=>e.status===404);
+  assert.equal((await browser.fetch(bffPrefix+"/api/v1/access/check",{method:"POST",headers:{origin:a,"content-type":"application/json"},body:JSON.stringify({permission:"unknown.permission"})})).status,403);
+  assert.equal((await new Browser().fetch(bffPrefix+"/api/v1/profile")).status,401);
   const chunks = jwtA.split(".");
   chunks[2] = (chunks[2][0] === "A" ? "B" : "A") + chunks[2].slice(1);
   assert.equal(
@@ -488,6 +505,7 @@ try {
     );
     assert.equal((await browser.fetch(b + "/api/protected")).status, 403);
   }
+  assert.equal((await bff.acl.permissions()).permissions.includes("orders.read"),false);
   // Revoked membership is authoritative irrespective of signed local session expiry.
   await db.query(
     "UPDATE memberships SET enabled=false WHERE identity_id=$1 AND organization_id IN ($2,$3)",
@@ -495,6 +513,7 @@ try {
   );
   assert.equal((await browser.fetch(a + "/api/me")).status, 401);
   assert.equal((await browser.fetch(b + "/api/me")).status, 401);
+  await assert.rejects(bff.identity.profile(),e=>e.status===401);
   console.log(
     "Tenant mode: " +
       (crossTenant

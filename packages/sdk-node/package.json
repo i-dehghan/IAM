@@ -1,14 +1,45 @@
 {
   "name": "@imbria/client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "exports": {
-    "types": "./index.d.ts",
-    "import": "./index.mjs"
+    ".": {
+      "types": "./index.d.ts",
+      "node": "./index.mjs"
+    },
+    "./server": {
+      "types": "./server.d.ts",
+      "node": "./server.mjs"
+    },
+    "./interaction": {
+      "types": "./interaction.d.ts",
+      "import": "./interaction.mjs"
+    },
+    "./bff": {
+      "types": "./features.d.ts",
+      "import": "./features.mjs"
+    },
+    "./react": {
+      "types": "./react.d.ts",
+      "import": "./react.mjs"
+    }
   },
   "private": true,
   "engines": {
     "node": ">=22"
   },
-  "types": "./index.d.ts"
+  "types": "./index.d.ts",
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "files": [
+    "*.mjs",
+    "*.d.ts",
+    "README.md"
+  ]
 }

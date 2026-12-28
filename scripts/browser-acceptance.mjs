@@ -138,6 +138,11 @@ try {
   assert.equal(await themeToggle.getAttribute("aria-pressed"),"true");
   assert.equal(await page.locator(".quick-action").first().evaluate(e=>getComputedStyle(e).backgroundColor),"rgb(24, 36, 58)");
   await page.screenshot({path:join(out,"dashboard-dark.png"),fullPage:true});
+  await page.getByRole("button",{name:"جمع کردن نوار کناری"}).click();
+  assert.ok(await page.locator(".layout").evaluate(e=>e.classList.contains("ui-nav-collapsed")));
+  await page.screenshot({path:join(out,"dashboard-compact-nav.png"),fullPage:true});
+  await page.getByRole("button",{name:"باز کردن نوار کناری"}).click();
+  assert.equal(await page.locator(".layout").evaluate(e=>e.classList.contains("ui-nav-collapsed")),false);
   await themeToggle.click();
   assert.equal(await page.locator("html").getAttribute("data-imbria-theme"),"light");
   await page.evaluate(()=>localStorage.removeItem("imbria-appearance"));
@@ -167,6 +172,9 @@ try {
   }
   await raceSwitch(page,"سازمان فعال","/api/v1/organizations/", page.getByText("client-a",{exact:true}).first());
   await page.setViewportSize({width:390,height:844});
+  await page.getByRole("button",{name:"باز کردن منو"}).click();
+  assert.ok(await page.getByRole("dialog",{name:"منوی مدیریت"}).isVisible());
+  await page.keyboard.press("Escape");
   await page.getByRole("button",{name:"باز کردن منو"}).click();
   await page.getByRole("button",{name:"نمای کلی"}).click();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
@@ -302,15 +310,29 @@ try {
   await developerTheme.click();
   assert.equal(await portalPage.locator("html").getAttribute("data-imbria-theme"),"light");
   await portalPage.screenshot({path:join(out,"developer-light.png"),fullPage:true});
+  await portalPage.getByRole("button",{name:"جمع کردن نوار کناری"}).click();
+  assert.ok(await portalPage.locator(".developer-page").evaluate(e=>e.classList.contains("ui-nav-collapsed")));
+  await portalPage.screenshot({path:join(out,"developer-compact-nav.png"),fullPage:true});
+  await portalPage.getByRole("button",{name:"باز کردن نوار کناری"}).click();
   await developerTheme.click();
   await portalPage.evaluate(()=>localStorage.removeItem("imbria-appearance"));
   await portalPage.getByRole("button",{name:"OAuth Clients"}).click();
   await raceSwitch(portalPage,"سازمان پرتال","/api/v1/developer/organizations/", portalPage.getByText("client-a",{exact:true}).first());
   await portalPage.setViewportSize({width:390,height:844});
-  await portalPage.getByRole("button",{name:"کلیدهای API"}).click();
+  const selectDevPage=async name=>{
+    const nav=portalPage.getByRole("button",{name:"منوی پرتال"});
+    if(await nav.getAttribute("aria-expanded")==="false") await nav.click();
+    await portalPage.getByRole("button",{name,exact:true}).click();
+    assert.equal(await nav.getAttribute("aria-expanded"),"false");
+    assert.ok(await nav.evaluate(element=>element===document.activeElement));
+  };
+  await selectDevPage("کلیدهای API");
   assert.ok(await portalPage.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
+  await portalPage.getByText("برای مشاهده ستون‌های دیگر، جدول را به صورت افقی حرکت دهید.",{exact:true}).waitFor();
+  const wideTable=portalPage.getByRole("region",{name:"جدول کلیدهای API"});
+  assert.ok(await wideTable.evaluate(element=>element.scrollWidth>element.clientWidth));
   await portalPage.screenshot({path:join(out,"developer-mobile.png"),fullPage:true});
-  await portalPage.getByRole("button",{name:"پلن‌های تجاری",exact:true}).click();
+  await selectDevPage("پلن‌های تجاری");
   await portalPage.getByLabel("محصول تجاری").selectOption("client-a");
   await portalPage.getByLabel("کد پلن").fill("erp-basic");
   await portalPage.getByLabel("نام پلن").fill("پلن حسابداری");
@@ -332,7 +354,7 @@ try {
   await portalPage.screenshot({path:join(out,"product-plans-mobile.png"),fullPage:true});
   await portalPage.getByLabel("محصول تجاری").selectOption("client-b");
   await portalPage.getByText("هنوز پلنی تعریف نشده است.",{exact:true}).waitFor();
-  await portalPage.getByRole("button",{name:"تنظیمات سازمان",exact:true}).click();
+  await selectDevPage("تنظیمات سازمان");
   const selectMode=portalPage.getByLabel("نوع مدیریت دسترسی");
   await selectMode.waitFor();
   assert.equal(await selectMode.inputValue(),"centralized");
@@ -341,8 +363,8 @@ try {
     const response=portalPage.waitForResponse(r=>r.url().endsWith("/authorization-mode")&&r.request().method()==="POST");
     await portalPage.getByRole("button",{name:"ذخیره مدل دسترسی"}).click();
     assert.equal((await response).status(),201);
-    await portalPage.getByRole("button",{name:"کلیدهای API",exact:true}).click();
-    await portalPage.getByRole("button",{name:"تنظیمات سازمان",exact:true}).click();
+    await selectDevPage("کلیدهای API");
+    await selectDevPage("تنظیمات سازمان");
     await selectMode.waitFor();
     assert.equal(await selectMode.inputValue(),value);
   };
@@ -350,7 +372,7 @@ try {
   await portalPage.screenshot({path:join(out,"authorization-mode-mobile.png"),fullPage:true});
   await saveMode("centralized");
   // Active vendor offer, separate from the previously disabled catalog test.
-  await portalPage.getByRole("button",{name:"پلن‌های تجاری",exact:true}).click();
+  await selectDevPage("پلن‌های تجاری");
   await portalPage.getByLabel("محصول تجاری").selectOption("client-a");
   await portalPage.getByLabel("کد پلن").fill("erp-license");
   await portalPage.getByLabel("نام پلن").fill("پلن ویژه قرارداد");
@@ -415,6 +437,13 @@ try {
 
   await page.getByRole("button", { name: "کاربران", exact: true }).click();
   await page.getByRole("heading", { name: "مدیریت عضویت کاربران" }).waitFor();
+  const userSearch = page.getByRole("searchbox",{name:"جستجو در رکوردهای این جدول"}).last();
+  await userSearch.fill("کاربر آزمایشی");
+  await page.getByText("کاربر آزمایشی",{exact:true}).waitFor();
+  assert.equal(await page.getByText("admin@example.test",{exact:true}).count(),0);
+  await userSearch.fill("absent-test-record");
+  await page.getByText("نتیجه‌ای پیدا نشد.",{exact:true}).waitFor();
+  await userSearch.fill("");
   await page.screenshot({ path: join(out, "users.png"), fullPage: true });
 
   const inviteEmail = "invite-browser@example.test";

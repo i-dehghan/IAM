@@ -175,6 +175,9 @@ try {
     path: join(out, "sandbox-inbox-desktop.png"),
     fullPage: true,
   });
+  await operator.getByRole("button",{name:"تغییر پوسته"}).click();
+  assert.equal(await operator.locator("html").getAttribute("data-imbria-theme"),"dark");
+  await operator.screenshot({path:join(out,"sandbox-inbox-dark.png"),fullPage:true});
   await operator.setViewportSize({ width: 390, height: 844 });
   assert.equal(
     await operator.evaluate(

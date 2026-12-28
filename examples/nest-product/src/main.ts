@@ -1,6 +1,8 @@
 import "reflect-metadata";
 import {
   BadRequestException,
+  Body,
+  HttpException,
   Controller,
   ForbiddenException,
   Get,
@@ -16,11 +18,12 @@ import { NestFactory } from "@nestjs/core";
 import type { Request, Response } from "express";
 import * as oidc from "openid-client";
 import { SignJWT, jwtVerify } from "jose";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { ImbriaClient, type ProductContext } from "@imbria/client";
+import { createServerClient, ImbriaError } from "@imbria/client/server";
 
 function required(key: string) {
   const value = process.env[key];
@@ -318,6 +321,35 @@ class ProductAuth {
     } catch {}
     res.clearCookie(sessionCookie, cookieOptions);
   }
+  async bff(req: Request, operation: "profile" | "access" | "check" | "module" | "plans" | "csrf", body?: unknown) {
+    const {id,session}=await this.session(req);
+    const context=await this.context(req);
+    const csrf=createHmac("sha256",signingKey).update("imbria-bff:"+id).digest("base64url");
+    if(operation==="csrf")return {csrfToken:csrf};
+    if(operation==="profile")return context.identity;
+    if(req.method!=="GET") {
+      const provided=req.get("x-csrf-token");
+      if(req.get("origin")!==productOrigin.origin || !provided || !/^[A-Za-z0-9_-]{43}$/.test(provided) || provided.length!==csrf.length ||
+        !timingSafeEqual(Buffer.from(provided),Buffer.from(csrf)))throw new ForbiddenException("CSRF denied");
+    }
+    const sdk=createServerClient({origin:issuer.origin,token:()=>session.accessToken});
+    const bound=(x:{subject:string;application:string;organizationId:string})=>{
+      if(x.subject!==session.subject||x.application!==clientId||x.organizationId!==organizationId)
+        throw new ForbiddenException("Identity context mismatch");
+      return x;
+    };
+    try {
+      if(operation==="access")return bound(await sdk.acl.permissions());
+      if(operation==="plans")return await sdk.entitlements.activePlans();
+      const key=operation==="check"?"permission":"module";
+      if(!body || typeof body!=="object" || Object.keys(body).length!==1 ||
+          typeof (body as Record<string,unknown>)[key]!=="string" ||
+          String((body as Record<string,unknown>)[key]).length>80)
+        throw new BadRequestException("Invalid decision input");
+      const code=String((body as Record<string,unknown>)[key]);
+      return operation==="check"?bound(await sdk.acl.check(code)):bound(await sdk.entitlements.checkModule(code));
+    } catch(e) {if(e instanceof ImbriaError)throw new HttpException(e.code,e.status>=400?e.status:503);throw e;}
+  }
   async context(req: Request) {
     const { id, session } = await this.session(req);
     try {
@@ -361,6 +393,14 @@ class ProductController {
       throw new ForbiddenException();
     return { allowed: true, localUserId: c.localUserId };
   }
+  // Explicit product BFF allowlist, not a generic reverse proxy. No admin,
+  // credentials, API keys, token issuance or caller-selected tenant forwarding.
+  @Get("imbria-bff/csrf") csrf(@Req() req:Request){return this.auth.bff(req,"csrf");}
+  @Get("imbria-bff/api/v1/profile") profile(@Req() req:Request){return this.auth.bff(req,"profile");}
+  @Get("imbria-bff/api/v1/access/me") access(@Req() req:Request){return this.auth.bff(req,"access");}
+  @Get("imbria-bff/api/v1/product-plans") plans(@Req() req:Request){return this.auth.bff(req,"plans");}
+  @Post("imbria-bff/api/v1/access/check") check(@Req() req:Request,@Body() body:unknown){return this.auth.bff(req,"check",body);}
+  @Post("imbria-bff/api/v1/access/plan/check") module(@Req() req:Request,@Body() body:unknown){return this.auth.bff(req,"module",body);}
   @Post("logout") async logout(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.24.0 — modular typed SDK 0.2 and adaptive React console
+
+- Typed feature clients for Identity, OTP/MFA/federation, sessions, ACL, tenants, users, API keys, plans, protected enterprise deprovisioning, audit and notification status. Existing .NET/PHP SDK contracts unchanged.
+- Separate renderer and same-origin cookie BFF entrypoints with CSRF, sanitized errors and React 19 provider/query/mutation hooks. Explicit Nest product BFF and responsive React sample; private recipient tarball, not public npm release.
+- Additional wrappers: users/invitations/groups, OAuth client and machine-secret management (server only), SaaS/branding/domains, entitlement contract and Billing binding management, same-origin public account recovery/signup and MFA status.
+- Console: independent reusable visual tokens, accessible palettes and density/font controls, RTL/LTR preference, compact mobile navigation, responsive record/table controls, loading/empty/error states and stale-tenant scope guards.
+- No database or production/provider change; documented method coverage and independent actual integration/browser acceptance.
+
 ## 0.23.0 — enterprise account lifecycle revocation
 
 - Security lockfile follow-up: Laravel example dependency `league/commonmark` 2.11.5 → 2.12.0 (GHSA-5gh6-chcf-gvwv); single-package targeted update, unchanged Carbon 3.17.0, no audit bypass or application changes.

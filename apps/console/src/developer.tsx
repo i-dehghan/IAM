@@ -14,11 +14,13 @@ import {
   Boxes,
   Settings2,
   RefreshCw,
+  Menu,
+  ChevronDown,
 } from "lucide-react";
 import "./developer.css";
 import { ProductPlans } from "./product-plans";
 import { PRODUCT_NAME } from "./brand";
-import { EmptyState, ThemeToggle } from "./shared/ui/primitives";
+import { EmptyState, ThemeToggle, ScopeSelect, Feedback, WorkspaceToggle, SkipLink, MetricCard, ScrollableRegion } from "./shared/ui/primitives";
 import type { DeveloperPage } from "./contexts/developer-directory/domain/navigation";
 import { createDeveloperClient } from "./contexts/developer-directory/application/client";
 import { fetchTransport } from "./shared/infrastructure/fetch-transport";
@@ -43,7 +45,10 @@ export function DeveloperPortal({
     [busy, setBusy] = useState(false),
     [revealed, setRevealed] = useState<Row>(),
     [notice, setNotice] = useState(""),
-    [loading, setLoading] = useState(false);
+    [loading, setLoading] = useState(false),
+    [collapsed, setCollapsed] = useState(false),
+    [mobileMenu, setMobileMenu] = useState(false);
+  const mobileMenuToggle=useRef<HTMLButtonElement>(null);
   const scope = useRef({org: "", app: "", epoch: 0, page: 0});
   const orgRequest = useRef(0), scopesRequest = useRef(0), running = useRef(false);
   function chooseApp(value: string) {
@@ -126,9 +131,10 @@ export function DeveloperPortal({
   return (
     <div
       dir="rtl"
-      className="developer-page grid grid-cols-1 lg:grid-cols-[245px_minmax(0,1fr)]"
+      className={"developer-page ui-workspace grid grid-cols-1 lg:grid-cols-[245px_minmax(0,1fr)]" + (collapsed ? " ui-nav-collapsed" : "")}
     >
-      <aside className="dp-sidebar">
+      <SkipLink target="developer-content" />
+      <aside className={"dp-sidebar" + (mobileMenu?" dp-mobile-open":"")}>
         <div className="dp-brand">
           <div className="dp-brand-mark">
             <Code2 />
@@ -140,8 +146,10 @@ export function DeveloperPortal({
             </small>
           </div>
         </div>
+        <button ref={mobileMenuToggle} type="button" className="dp-mobile-menu" aria-label="منوی پرتال" aria-expanded={mobileMenu} aria-controls="developer-navigation" onClick={()=>setMobileMenu(!mobileMenu)}><Menu size={19} aria-hidden="true"/><ChevronDown size={16} aria-hidden="true"/></button>
         <div className="dp-nav-heading">فضای توسعه و یکپارچه‌سازی</div>
-        <nav aria-label="ناوبری توسعه‌دهندگان" className="dp-nav-list">{(
+        <div className="dp-mobile-current">{({keys:"کلیدهای API",clients:"OAuth Clients","product-plans":"پلن‌های تجاری",organization:"تنظیمات سازمان",docs:"مستندات اتصال"} as Record<DeveloperPage,string>)[tab]}</div>
+        <nav id="developer-navigation" aria-label="ناوبری توسعه‌دهندگان" className="dp-nav-list" onKeyDown={event=>{if(event.key==="Escape"&&mobileMenu){setMobileMenu(false);mobileMenuToggle.current?.focus();}}}>{(
           [
             ["keys", "کلیدهای API", KeyRound],
             ["clients", "OAuth Clients", ShieldCheck],
@@ -154,41 +162,31 @@ export function DeveloperPortal({
             key={v}
             className={"dp-nav " + (tab === v ? "active" : "")}
             aria-current={tab === v ? "page" : undefined}
+            aria-label={label}
+            title={label}
             onClick={() => {
               ++scope.current.page;
               setTab(v);
               setRevealed(undefined);
+              if(mobileMenu){setMobileMenu(false);mobileMenuToggle.current?.focus();}
             }}
           >
-            <Icon size={20} />
-            {label}
+            <Icon size={20} aria-hidden="true" />
+            <span className="ui-nav-text">{label}</span>
           </button>
         ))}</nav>
-        <button className="dp-nav dp-logout" onClick={onLogout}>
-          <LogOut size={18} /> خروج از پرتال
+        <button className="dp-nav dp-logout" aria-label="خروج از پرتال" title="خروج از پرتال" onClick={onLogout}>
+          <LogOut size={18} /> <span className="ui-nav-text">خروج از پرتال</span>
         </button>
       </aside>
-      <main className="dp-content">
+      <main className="dp-content" id="developer-content" tabIndex={-1}>
         <header className="dp-top-header flex items-center justify-between flex-wrap gap-4 mb-7">
           <div>
             <p className="eyebrow top-breadcrumb">پرتال توسعه‌دهندگان <span aria-hidden="true">/</span> فضای کار</p>
             <h1 className="text-2xl font-bold mt-1">مدیریت اتصال سرویس‌ها</h1>
+            <p className="ui-current-scope">{orgs.find(o=>o.id===org)?.name || "انتخاب فضای کاری"}</p>
           </div>
-          <div className="dp-header-controls"><ThemeToggle /><label className="flex flex-row items-center gap-2">
-            <Building2 size={20} />
-            <select
-              aria-label="سازمان پرتال"
-              value={org}
-              onChange={(e) => chooseOrg(e.target.value)}
-            >
-              <option value="">انتخاب سازمان</option>
-              {orgs.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="dp-header-controls"><WorkspaceToggle collapsed={collapsed} onToggle={()=>setCollapsed(!collapsed)} /><ThemeToggle /><ScopeSelect label="سازمان پرتال" value={org} options={orgs.map(o=>({id:o.id,name:o.name}))} onChange={chooseOrg} />
           <button
             className="dp-secondary dp-refresh" disabled={!org || loading || busy}
             onClick={() => refresh().catch((e) => setError(e.message))}
@@ -198,14 +196,10 @@ export function DeveloperPortal({
         </header>
         {loading && <div className="dp-loading" role="status"><span className="loading-dot" /> در حال دریافت اطلاعات سازمان…</div>}
         {error && (
-          <div role="alert" className="notice">
-            {error}
-          </div>
+          <Feedback kind="error">{error}</Feedback>
         )}
         {notice && (
-          <div role="status" className="success">
-            {notice}
-          </div>
+          <Feedback kind="success">{notice}</Feedback>
         )}
         <div key={org} aria-busy={loading || busy} inert={loading || busy ? true : undefined}>
         <div className="dp-hero flex justify-between items-center gap-4 mb-5">
@@ -234,11 +228,7 @@ export function DeveloperPortal({
               Activity,
             ],
           ].map(([n, label, I]: any) => (
-            <article key={label} className="dp-metric">
-              <I size={22} color="#45d7cf" />
-              <strong>{fa(n)}</strong>
-              <small>{label}</small>
-            </article>
+            <MetricCard key={label} className="dp-metric" label={label} icon={I} value={n} />
           ))}
         </div>
         {tab === "keys" && (
@@ -333,7 +323,7 @@ export function DeveloperPortal({
                 </button>
               </form>
             )}
-            <div className="table-scroll">
+            <ScrollableRegion label="جدول کلیدهای API">
               {!keys.length ? (
                 <EmptyState text="هنوز کلیدی ساخته نشده است." detail="با فرم بالا اولین کلید محدود به محصول را بسازید."/>
               ) : (
@@ -349,7 +339,7 @@ export function DeveloperPortal({
                         "وضعیت",
                         "عملیات",
                       ].map((x) => (
-                        <th key={x}>{x}</th>
+                        <th key={x} scope="col">{x}</th>
                       ))}
                     </tr>
                   </thead>
@@ -421,7 +411,7 @@ export function DeveloperPortal({
                   </tbody>
                 </table>
               )}
-            </div>
+            </ScrollableRegion>
           </section>
         )}
         {tab === "clients" && (
@@ -474,12 +464,12 @@ export function DeveloperPortal({
                 </button>
               </form>
             )}
-            <div className="table-scroll">
+            <ScrollableRegion label="جدول OAuth Clients">
               <table>
                 <thead>
                   <tr>
                     {["نام", "شناسه", "نوع", "عملیات"].map((x) => (
-                      <th key={x}>{x}</th>
+                      <th key={x} scope="col">{x}</th>
                     ))}
                   </tr>
                 </thead>
@@ -517,7 +507,7 @@ export function DeveloperPortal({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableRegion>
           </section>
         )}
         {tab === "product-plans" && org && (<ProductPlans key={org} user={user} org={org} apps={apps.map(a=>({id:a.id,name:a.name,enabled:a.enabled,auth_type:a.auth_type}))} />)}

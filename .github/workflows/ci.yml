@@ -17,6 +17,8 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: node --test apps/console/tests/domain.test.mjs
+      - run: node --test packages/sdk-node/test/client.test.mjs
+      - run: npx tsc -p examples/react-sdk/tsconfig.json
       - run: npm run test:products
       - run: npm run test:products -- --cross-tenant
       - run: npm audit --omit=dev --audit-level=high
@@ -112,6 +114,7 @@ jobs:
       - run: npx playwright-core install --with-deps chromium
       - run: npm run test:browser
       - run: node scripts/sandbox-inbox-browser.mjs
+      - run: node scripts/sdk-react-browser.mjs
       - name: Synthetic enterprise OIDC and RTL mobile login
         run: |
           mkdir -p browser-artifacts

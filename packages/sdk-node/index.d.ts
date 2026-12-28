@@ -14,7 +14,7 @@ export interface ProductContext {
   planEntitlements: PlanEntitlements;
   name?: string;
   username?: string | null;
-  email?: string;
+  email?: string | null;
   emailVerified?: boolean;
   mobile?: string | null;
   mobileVerified?: boolean;

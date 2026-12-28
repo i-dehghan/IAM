@@ -598,3 +598,30 @@ header .subtle:hover {
     font-size: 13px;
   }
 }
+
+/* Dedicated inbox build consumes the same authored palettes and theme preference. */
+:root{--ink:var(--text);--line:var(--border);--brand:var(--primary);color:var(--text);background:var(--canvas)}
+.shell{background:radial-gradient(ellipse at 2% 2%,var(--accent-soft),transparent 37%),var(--canvas)}
+body{color:var(--text)}
+.inbox-login-header{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+.theme-toggle{display:grid;place-items:center;min-height:44px;width:44px;flex-shrink:0;border:1px solid #536781;border-radius:11px;color:#e0eaff;background:#23314c;padding:0}
+.stats article,.board{background:var(--surface);box-shadow:var(--shadow-card)}
+.stat-icon,.count,.phone{color:var(--accent-text);background:var(--accent-soft)}
+.stat-icon.teal,.available{color:var(--success-text);background:var(--success-soft)}
+.stat-icon.gold{color:var(--text);background:var(--surface-soft)}
+.search,.message{background:var(--surface-soft);border-color:var(--border);color:var(--text-secondary)}
+.message:hover,.message.active{background:var(--accent-soft)}
+.message.active{border-color:var(--focus)}
+.message time,.expiry,.privacy,.empty{color:var(--muted)}
+.subtle{background:var(--surface);color:var(--text);border-color:var(--border)}
+.subtle:hover{background:var(--surface-soft)}
+.code-card{background:var(--accent-soft);border-color:var(--border)}
+.code{color:var(--accent-text)}
+.primary{background:var(--primary);box-shadow:none}
+.primary:hover{background:var(--primary-hover)}
+.alert{color:var(--danger-text);background:var(--danger-soft);border-color:var(--danger)}
+.expiry strong{color:var(--text)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+@media(max-width:550px){.top-actions{flex-wrap:wrap;justify-content:flex-end}.top-actions .chip{font-size:10px}.theme-toggle{width:44px}}
+
+.eyebrow{color:var(--accent-text)}

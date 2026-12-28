@@ -41,8 +41,10 @@ import "@fontsource/vazirmatn/700.css";
 import "./style.css";
 import { PRODUCT_NAME } from "./brand";
 import { DeveloperPortal } from "./developer";
-import { ThemeToggle, EmptyState, LoadingPage } from "./shared/ui/primitives";
+import { ThemeToggle, EmptyState, LoadingPage, ScopeSelect, Feedback, WorkspaceToggle, SkipLink, MetricCard } from "./shared/ui/primitives";
 import "./shared/ui/workspace-ui.css";
+import { RecordTable } from "./shared/ui/records";
+import { safeTenantAccent } from "./shared/ui/appearance";
 import { createManagementClient } from "./contexts/access-management/application/client";
 import { managementSections, managementPageVisible, type ManagementPage } from "./contexts/access-management/domain/navigation";
 import { fetchTransport } from "./shared/infrastructure/fetch-transport";
@@ -99,10 +101,7 @@ function Brand() {
 }
 function Notice({ children }: { children: ReactNode }) {
   return (
-    <div role="alert" className="notice">
-      <AlertCircle size={18} />
-      {children}
-    </div>
+    <Feedback kind="error">{children}</Feedback>
   );
 }
 async function json(url: string, options: RequestInit = {}) {
@@ -263,8 +262,8 @@ function Login() {
       <section
         className="auth-hero"
         style={
-          data?.branding?.color
-            ? { "--tenant-accent": data.branding.color } as React.CSSProperties
+          safeTenantAccent(data?.branding?.color)
+            ? { "--tenant-accent": safeTenantAccent(data?.branding?.color) } as React.CSSProperties
             : undefined
         }
       >
@@ -916,6 +915,7 @@ function Console({ user }: { user: User }) {
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [mobileNav, setMobileNav] = useState(false),
+    [collapsed, setCollapsed] = useState(false),
     [orgLoading, setOrgLoading] = useState(false);
   const scope = useRef({ org: "", app: "", epoch: 0, page: 0 });
   const orgRequest = useRef(0), rolesRequest = useRef(0);
@@ -1074,9 +1074,27 @@ function Console({ user }: { user: User }) {
   }
   useEffect(() => {
     if (!mobileNav) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setMobileNav(false); };
+    const sidebar = document.getElementById("management-navigation");
+    const trigger = document.getElementById("management-menu-toggle");
+    const media = window.matchMedia("(max-width: 850px)");
+    const focusables = () => Array.from(sidebar?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileNav(false);
+      if (event.key === "Tab") {
+        const items = focusables(), first=items[0], last=items[items.length-1];
+        if (event.shiftKey && document.activeElement===first) {event.preventDefault();last?.focus();}
+        else if (!event.shiftKey && document.activeElement===last) {event.preventDefault();first?.focus();}
+      }
+    };
+    const closeOnResize = () => { if(!media.matches)setMobileNav(false); };
+    (sidebar?.querySelector<HTMLButtonElement>('[aria-current="page"]') ?? focusables()[0])?.focus();
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    media.addEventListener("change",closeOnResize);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      media.removeEventListener("change",closeOnResize);
+      if(media.matches) requestAnimationFrame(()=>trigger?.focus());
+    };
   }, [mobileNav]);
   const menu = [
     ["dashboard", "نمای کلی", LayoutGrid],
@@ -1142,8 +1160,9 @@ function Console({ user }: { user: User }) {
       </main>
     );
   return (
-    <div className="layout">
-      <aside className={mobileNav ? "sidebar open" : "sidebar"}>
+    <div className={"layout ui-workspace" + (collapsed ? " ui-nav-collapsed" : "")}>
+      <SkipLink target="management-content" />
+      <aside id="management-navigation" className={mobileNav ? "sidebar open" : "sidebar"} role={mobileNav?"dialog":undefined} aria-modal={mobileNav?true:undefined} aria-label="منوی مدیریت">
         <Brand />
         <div className="workspace-identity"><span className="workspace-mark"><Building2 size={17} aria-hidden="true"/></span><div><small>فضای مدیریت</small><strong>{orgs.find(o => o.id === org)?.name || "Imbria Platform"}</strong></div></div>
         <nav aria-label="ناوبری مدیریت" className="nav-list">
@@ -1152,10 +1171,12 @@ function Console({ user }: { user: User }) {
             key={key}
             className={"nav " + (key === tab ? "active" : "")}
             aria-current={key === tab ? "page" : undefined}
+            aria-label={label}
+            title={label}
             onClick={() => navigate(key)}
           >
-            <Icon size={20} />
-            {label}
+            <Icon size={20} aria-hidden="true" />
+            <span className="ui-nav-text">{label}</span>
           </button>
         ))}</div>)}
         </nav>
@@ -1167,17 +1188,17 @@ function Console({ user }: { user: User }) {
           </div>
         </div>
         <button
-          className="nav logout"
+          className="nav logout" aria-label="خروج از حساب" title="خروج از حساب"
           onClick={() => manager.signoutRedirect()}
         >
-          <LogOut size={18} /> خروج از حساب
+          <LogOut size={18} /> <span className="ui-nav-text">خروج از حساب</span>
         </button>
       </aside>
       {mobileNav && <button className="sidebar-backdrop" aria-label="بستن منو" onClick={() => setMobileNav(false)} />}
-      <main className="workspace">
+      <main className="workspace" id="management-content" tabIndex={-1} inert={mobileNav?true:undefined}>
         <header className="top">
           <button
-            className="menu-toggle"
+            className="menu-toggle" id="management-menu-toggle" aria-controls="management-navigation"
             aria-label="باز کردن منو"
             aria-expanded={mobileNav}
             onClick={() => setMobileNav(!mobileNav)}
@@ -1188,29 +1209,12 @@ function Console({ user }: { user: User }) {
             <div className="eyebrow top-breadcrumb">کنسول سازمانی <span aria-hidden="true">/</span> مدیریت دسترسی</div>
             <h1>{visibleMenu.find((x) => x[0] === tab)?.[1]}</h1>
           </div>
-          <div className="workspace-controls"><ThemeToggle /><div className="tenant-select">
-            <Building2 size={18} aria-hidden="true" />
-            <select
-              aria-label="سازمان فعال"
-              value={org}
-              onChange={(e) => chooseOrg(e.target.value)}
-            >
-              <option value="">انتخاب سازمان</option>
-              {orgs.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </div></div>
+          <div className="workspace-controls"><WorkspaceToggle collapsed={collapsed} onToggle={()=>setCollapsed(!collapsed)} /><ThemeToggle /><ScopeSelect label="سازمان فعال" value={org} options={orgs.map(o=>({id:o.id,name:o.name}))} onChange={chooseOrg} /></div>
         </header>
         {orgLoading && <div className="workspace-loading" role="status"><span className="loading-dot" /> در حال دریافت اطلاعات سازمان…</div>}
         {error && <Notice>{error}</Notice>}
         {message && (
-          <div className="success" role="status">
-            <CheckCircle2 size={18} />
-            {message}
-          </div>
+          <Feedback kind="success">{message}</Feedback>
         )}
         <div key={org} className="workspace-body" aria-busy={orgLoading} inert={orgLoading ? true : undefined}>
         {tab === "dashboard" && (
@@ -1233,13 +1237,7 @@ function Console({ user }: { user: User }) {
                 [apps.length, "محصول متصل", Layers],
                 [events.length, "رخداد اخیر", Activity],
               ].map(([n, label, I]: any) => (
-                <article className="metric" key={label}>
-                  <I size={24} />
-                  <div>
-                    <strong>{fa(n)}</strong>
-                    <small>{label}</small>
-                  </div>
-                </article>
+                <MetricCard key={label} className="metric" label={label} icon={I} value={n} />
               ))}
             </div>
             <div className="dashboard-grid"><section className="panel dashboard-events">
@@ -2090,43 +2088,9 @@ function Records({
   cols: string[];
   action?: (r: Row) => ReactNode;
 }) {
-  if (!rows.length)
-    return <EmptyState detail="هنوز رکوردی در این بخش ثبت نشده است." />;
-  return (
-    <div className="table-scroll">
-      <table>
-        <thead>
-          <tr>
-            {cols.map((c) => (
-              <th key={c}>{titles[c] ?? c}</th>
-            ))}
-            {action && <th>عملیات</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={r.id ?? i}>
-              {cols.map((c) => (
-                <td key={c}>
-                  {typeof r[c] === "boolean" ? (
-                    <span className={"badge " + (r[c] ? "good" : "")}>
-                      {r[c] ? "بله" : "خیر"}
-                    </span>
-                  ) : Array.isArray(r[c]) ? (
-                    r[c].join("، ")
-                  ) : (
-                    (r[c] ?? "—")
-                  )}
-                </td>
-              ))}
-              {action && <td>{action(r)}</td>}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  return <RecordTable rows={rows} columns={cols.map(c=>({key:c,label:titles[c]??c,value:(row:Row)=>row[c]}))} rowKey={(row,index)=>row.id??index} action={action} searchableColumns={!cols.some(c=>["code","recipient"].includes(c))} />;
 }
+
 createRoot(document.getElementById("root")!).render(
   path.startsWith("/interaction/") ? (
     <Login />

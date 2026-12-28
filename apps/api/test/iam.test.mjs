@@ -1,3 +1,4 @@
+import { createServerClient, ImbriaError } from "../../../packages/sdk-node/server.mjs";
 import { ImbriaClient } from "../../../packages/sdk-node/index.mjs";
 import * as OTPAuth from "otpauth";
 import { test } from "node:test";
@@ -584,6 +585,19 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     );
     assert.equal(adminList.status, 200);
     assert.equal(allOrgs.length, 2);
+    // Real SDK server methods use these same live principal/audience boundaries.
+    const tenantSdk=createServerClient({origin:config.origin,token:()=>management.tokens.access_token});
+    const operatorSdk=createServerClient({origin:config.origin,token:()=>administrator.tokens.access_token});
+    assert.deepEqual((await tenantSdk.tenants.list()).map(x=>x.id),[org]);
+    assert.ok((await tenantSdk.users.list(org)).some(x=>x.id===member));
+    await assert.rejects(tenantSdk.users.list(org2),e=>e instanceof ImbriaError&&e.status===403);
+    assert.ok((await operatorSdk.tenants.list()).some(x=>x.id===org2));
+    assert.ok(Array.isArray(await operatorSdk.saas.plans()));
+    assert.equal((await operatorSdk.saas.overview(org)).id,org);
+    assert.ok(Array.isArray(await operatorSdk.users.invitations(org)));
+    assert.ok(Array.isArray(await operatorSdk.audit.list(org)));
+    assert.equal((await operatorSdk.notifications.providerStatus()).sms.liveVerified,false);
+
     // Revoking and re-granting membership must not resurrect a previous
     // tenant-bound browser authentication proof.
     const membershipPath =
@@ -638,6 +652,12 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     assert.equal(createPlan.status,201);
     assert.equal(createdPlan.price_minor,"1500000");
     assert.equal(createdPlan.version,1);
+    const devSdk=createServerClient({origin:config.origin,token:()=>devToken});
+    assert.ok((await devSdk.entitlements.catalog(org,"client-a")).some(x=>x.id===createdPlan.id));
+    assert.equal((await devSdk.entitlements.history(org,"client-a",createdPlan.id))[0].version,1);
+    assert.ok(Array.isArray(await devSdk.oauthClients.scopes(org,"client-a")));
+    await assert.rejects(devSdk.entitlements.catalog(org2,"client-a"),e=>e.status===403);
+
     const catalogA = await allBrowser.json("/api/v1/product-plans",undefined,all.tokens.access_token);
     assert.equal(catalogA[0].status,200);
     assert.deepEqual(catalogA[1].map(x=>[x.code,x.version,x.price_minor]),[["erp-basic",1,"1500000"]]);
@@ -984,6 +1004,8 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       management.tokens.access_token,
     );
     assert.equal(groupResult.status, 201);
+    assert.ok((await tenantSdk.groups.list(org)).some(x=>x.id===group.id));
+    await assert.rejects(tenantSdk.groups.list(org2),e=>e.status===403);
     const groupPath = "/api/v1/organizations/" + org + "/groups/" + group.id;
     assert.equal(
       (

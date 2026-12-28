@@ -1,0 +1,28 @@
+/* Imbria design tokens and shared interaction patterns. Keep domain UI behavior separate from theming. */
+:root {
+  --canvas:#f5f7fb; --surface:#fff; --surface-raised:#fff; --surface-soft:#f0f4f8;
+  --text:#142238; --text-secondary:#506178; --muted:#52647a; --border:#dfe6ee;
+  --primary:#087780; --primary-hover:#075f69; --accent-soft:#e5f4f3; --accent-text:#09636b;
+  --danger:#a42e48; --danger-soft:#fff1f4; --danger-text:#a42e48;
+  --success-soft:#e7f7ef; --success-text:#136b50; --focus:#1b9ead;
+  --radius-card:18px; --radius-control:11px; --shadow-card:0 6px 26px #162b4810;
+  --shadow-elevated:0 20px 55px #18394b1a;
+  color:var(--text); background:var(--canvas); color-scheme:light;
+  font-weight:400;
+}
+:root[data-imbria-theme="dark"] {
+  --canvas:#101827; --surface:#18243a; --surface-raised:#203049; --surface-soft:#101b2c;
+  --text:#eef3fa; --text-secondary:#aebfd2; --muted:#b6c4d6; --border:#34435a;
+  --primary:#087e86; --primary-hover:#086a73; --accent-soft:#1d3d4c; --accent-text:#9cf2e6;
+  --danger:#a73d56; --danger-soft:#3c2035; --danger-text:#ffb6c6;
+  --success-soft:#194338; --success-text:#9de8d1; --focus:#72e3d8;
+  --shadow-card:0 5px 24px #02091325; --shadow-elevated:0 20px 60px #01081255;
+  color-scheme:dark;
+}
+
+/* Flexible authored palettes; only known data attributes can select variants. */
+:root[data-imbria-palette="indigo"]{--primary:#4b50b4;--primary-hover:#393d94;--accent-soft:#ececff;--accent-text:#383e96;--focus:#777be8}
+:root[data-imbria-palette="indigo"][data-imbria-theme="dark"]{--primary:#535ab8;--primary-hover:#454ca1;--accent-soft:#31365b;--accent-text:#c9cbff;--focus:#aeb1ff}
+:root[data-imbria-palette="slate"]{--primary:#405872;--primary-hover:#30445c;--accent-soft:#e4edf5;--accent-text:#334e69;--focus:#6286a7}
+:root[data-imbria-palette="slate"][data-imbria-theme="dark"]{--primary:#456585;--primary-hover:#375574;--accent-soft:#243c57;--accent-text:#c4e0ff;--focus:#a0c9f3}
+:root[data-imbria-density="compact"]{--radius-card:13px;--radius-control:8px}
