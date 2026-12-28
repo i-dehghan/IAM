@@ -4,7 +4,9 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.19.0 – independent business subscription entitlements intersected with user ACL, private data planes, tenant-owned commercial catalogs. Not approved for production.**
+**0.20.0 – independently deployable Audit and Notification services, DDD Access boundaries, professional RTL console and dedicated development SMS inbox. Not approved for production.**
+
+[DDD and microservice architecture (FA)](docs/architecture/DDD_MICROSERVICES_FA.md) · [Component handoff](deploy/components/README.md) · [Independent Sandbox SMS inbox (FA)](docs/ops/SANDBOX_SMS_INBOX_FA.md).
 
 [Business subscription and effective permission guide (FA)](docs/api/BUSINESS_ENTITLEMENTS_FA.md).
 
@@ -44,7 +46,7 @@ generated keys or database into source control.
 
 To use the isolated development SMS inbox, copy `.env.example` to `.env`
 and restart. `OTP_MODE=sandbox` never contacts a network SMS provider. A
-platform administrator can open the test inbox in the Console. Use synthetic
+platform administrator can open http://localhost:8080/sandbox-inbox using the dedicated password/PKCE login (and enrolled MFA). Use synthetic
 mobile numbers only; the mode is rejected in Production. For Kavenegar, configure a dedicated PostgreSQL database,
 `OTP_MODE=kavenegar`, `KAVENEGAR_API_KEY` and an approved
 `KAVENEGAR_TEMPLATE`; start the independent delivery process with
@@ -52,7 +54,7 @@ mobile numbers only; the mode is rejected in Production. For Kavenegar, configur
 outbox and the worker atomically claims messages, removes encrypted payloads
 after dispatch, and does not retry unknown outcomes. Actual sending requires
 separate operational acceptance.
-No key is included.
+No key is included. The separate [Notification service](services/notification/README.md) can own the provider credentials and delivery ledger; the existing core worker relays over its private authenticated API. [Audit service](services/audit/README.md) owns an independent projection store. Both services have standalone package locks and deployment files.
 
 To use an external PostgreSQL instance, configure a dedicated empty development
 database via `DATABASE_URL` before setup. Never run the integrated test suite

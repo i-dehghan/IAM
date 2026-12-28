@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.0 — independently deliverable microservices and professional UI
+
+- Independent NestJS Audit and Notification services, separate PostgreSQL stores and credentials, internal versioned contracts, durable core-side audit relay and SMS dispatch idempotency; same-database legacy workers remain supported.
+- DDD Access domain/application/port/adapter, plan and identity domain invariants, frontend feature contexts and shared UI primitives. Authoritative tenant and current ACL/plan checks stay atomic.
+- RTL dashboard, responsive mobile and hosted login, light/dark theme, consistent developer/management panels; a separate sandbox-only PKCE inbox with protected reveal/audit and no actual SMS.
+- Individual service build and test commands, source/static component bundles, deployment and architecture guides, independent integration and architecture CI gates. No production deployment or real provider traffic.
+
 ## 0.19.0 — business subscription entitlements and user ACL intersection
 
 - Separate platform-admin-owned product licensing policy, vendor catalog binding, immutable versioned business subscription periods and explicit revocation; no financial operation or self-granted upgrade.

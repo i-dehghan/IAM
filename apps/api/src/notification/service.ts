@@ -68,7 +68,7 @@ export class NotificationService {
 }
 type DeliveryResult = "sent" | "failed" | "unknown";
 export interface SmsTransport {
-  send(recipient: string, code: string): Promise<DeliveryResult>;
+  send(recipient: string, code: string, request?: { id: string; expiresAt: string }): Promise<DeliveryResult>;
 }
 export class KavenegarTransport implements SmsTransport {
   async send(recipient: string, code: string): Promise<DeliveryResult> {
@@ -137,6 +137,7 @@ export class DeliveryWorker {
       outcome = await this.transport.send(
         row.recipient,
         decryptCode(row.interaction_id, row.ciphertext),
+        { id: row.id, expiresAt: new Date(row.expires_at).toISOString() },
       );
     } catch {
       outcome = "unknown";

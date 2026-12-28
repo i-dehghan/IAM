@@ -183,7 +183,9 @@ async function login(
         ? "/account"
         : client === "imbria-developer"
           ? "/developer"
-          : "/" + client) +
+          : client === "imbria-sandbox-inbox"
+            ? "/sandbox-inbox"
+            : "/" + client) +
     "/callback";
   const verifier = randomBytes(32).toString("base64url"),
     challenge = createHash("sha256").update(verifier).digest("base64url"),
@@ -1631,6 +1633,28 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     assert.equal(s.status, 200);
     assert.equal(msgs.length, 1);
     assert.match(msgs[0].code, /^\d{6}$/);
+    // Dedicated inbox client is independent from platform and tenant sessions.
+    const inboxBrowser = new Browser();
+    const inbox = await login(inboxBrowser, "imbria-sandbox-inbox", "admin", pass, undefined, undefined, "openid");
+    assert.equal(inbox.tokens.refresh_token, undefined);
+    const inboxPath = "/api/v1/sandbox/inbox/messages";
+    assert.equal((await inboxBrowser.json(inboxPath, undefined, administrator.tokens.access_token))[0].status, 403);
+    for (const token of [management.tokens.access_token, a.tokens.access_token]) {
+      assert.ok([401,403].includes((await inboxBrowser.json(inboxPath, undefined, token))[0].status));
+    }
+    const [inboxList, inboxRows] = await inboxBrowser.json(inboxPath, undefined, inbox.tokens.access_token);
+    assert.equal(inboxList.status, 200);
+    assert.equal(inboxRows.length, 1);
+    assert.equal(inboxRows[0].id, msgs[0].id);
+    assert.equal(inboxRows[0].code, undefined);
+    assert.equal(inboxRows[0].ciphertext, undefined);
+    assert.equal((await inboxBrowser.json("/api/v1/sessions", undefined, inbox.tokens.access_token))[0].status, 403);
+    const revealPath = inboxPath + "/" + inboxRows[0].id + "/reveal";
+    const [revealed, revealedBody] = await inboxBrowser.json(revealPath, {}, inbox.tokens.access_token);
+    assert.equal(revealed.status, 200);
+    assert.equal(revealedBody.code, msgs[0].code);
+    await assert.rejects(identity.requestOtp(randomUUID(), mobile, "imbria-sandbox-inbox", "test-ip"));
+
     assert.equal(
       (await identity.verifyOtp(uid, msgs[0].code, "client-a", "test-ip")).id,
       member,
@@ -1638,6 +1662,8 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     await assert.rejects(
       identity.verifyOtp(uid, msgs[0].code, "client-a", "test-ip"),
     );
+    assert.equal((await inboxBrowser.json(revealPath, {}, inbox.tokens.access_token))[0].status,404);
+    assert.deepEqual((await inboxBrowser.json(inboxPath, undefined, inbox.tokens.access_token))[1], []);
     const deliveryId = randomUUID(),
       deliveryUid = randomUUID(),
       deliveryDigest = "synthetic-digest";

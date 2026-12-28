@@ -8,7 +8,7 @@ import {
 import { TokenGuard, type ApiRequest } from "../directory/management.js";
 import { IdentityService } from "../identity/service.js";
 import { Database } from "../platform/db.js";
-import { config } from "../platform/config.js";
+import { config, remoteSms } from "../platform/config.js";
 @Controller("api/v1/providers")
 @UseGuards(TokenGuard)
 export class ProviderStatusController {
@@ -39,7 +39,8 @@ export class ProviderStatusController {
         mode: config.otpMode,
         configured:
           config.otpMode === "kavenegar" &&
-          !!(process.env.KAVENEGAR_API_KEY && process.env.KAVENEGAR_TEMPLATE),
+          !!(remoteSms || (process.env.KAVENEGAR_API_KEY && process.env.KAVENEGAR_TEMPLATE)),
+        transport: remoteSms ? "remote" : "local",
         queue: sms,
         liveVerified: false,
       },

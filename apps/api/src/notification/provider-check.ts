@@ -1,5 +1,5 @@
 import nodemailer from "nodemailer";
-import { config } from "../platform/config.js";
+import { config, remoteSms } from "../platform/config.js";
 import { smtpOptions } from "./email.js";
 const selected = process.argv.slice(2);
 if (
@@ -40,6 +40,7 @@ for (const provider of selected) {
     } else {
       if (config.otpMode !== "kavenegar")
         throw new Error("Kavenegar mode not enabled");
+      if (remoteSms) { console.log("Kavenegar: credentials belong to the separate Notification service; validate there. No SMS sent."); continue; }
       const key = process.env.KAVENEGAR_API_KEY!;
       const r = await fetch(
         "https://api.kavenegar.com/v1/" +

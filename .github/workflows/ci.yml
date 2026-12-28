@@ -16,9 +16,23 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - run: node --test apps/console/tests/domain.test.mjs
       - run: npm run test:products
       - run: npm run test:products -- --cross-tenant
       - run: npm audit --omit=dev --audit-level=high
+      - run: npm --prefix services/notification ci && npm --prefix services/notification run build && npm --prefix services/notification test
+      - run: npm --prefix services/notification audit --omit=dev --audit-level=high
+      - run: npm --prefix services/audit ci && npm --prefix services/audit run build && npm --prefix services/audit test
+      - run: npm --prefix services/audit audit --omit=dev --audit-level=high
+      - run: |
+          for component in identity notification audit console inbox; do
+            npm run bundle:component -- "$component" component-artifacts
+          done
+          cd component-artifacts && sha256sum -c *.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imbria-independent-components
+          path: component-artifacts/
   postgres:
     runs-on: ubuntu-latest
     services:
@@ -58,6 +72,10 @@ jobs:
       - run: node scripts/replica-acceptance.mjs
       - run: bash scripts/sandbox-tls-ci.sh
       - run: bash scripts/private-data-plane-ci.sh
+      - run: npm --prefix services/notification ci && npm --prefix services/notification run build
+      - run: node scripts/notification-microservice-ci.mjs
+      - run: npm --prefix services/audit ci && npm --prefix services/audit run build
+      - run: node scripts/audit-microservice-ci.mjs
   container:
     runs-on: ubuntu-latest
     env:
@@ -66,6 +84,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose config --quiet
       - run: docker compose build api
+      - run: docker build -t imbria-notification-ci services/notification
+      - run: docker build -t imbria-audit-ci services/audit
       - run: docker compose up -d --wait --wait-timeout 120 api audit-worker
       - run: curl --fail --silent http://127.0.0.1:8080/health/ready
       - run: |
@@ -85,6 +105,7 @@ jobs:
       - run: npm run build
       - run: npx playwright-core install --with-deps chromium
       - run: npm run test:browser
+      - run: node scripts/sandbox-inbox-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -29,12 +29,23 @@ import {
   Menu,
   CheckCircle2,
   AlertCircle,
+  ArrowUpLeft,
+  Eye,
+  EyeOff,
+  Fingerprint,
+  Smartphone,
+  Settings2,
 } from "lucide-react";
 import "@fontsource/vazirmatn/400.css";
 import "@fontsource/vazirmatn/700.css";
 import "./style.css";
 import { PRODUCT_NAME } from "./brand";
 import { DeveloperPortal } from "./developer";
+import { ThemeToggle, EmptyState, LoadingPage } from "./shared/ui/primitives";
+import "./shared/ui/workspace-ui.css";
+import { createManagementClient } from "./contexts/access-management/application/client";
+import { managementSections, managementPageVisible, type ManagementPage } from "./contexts/access-management/domain/navigation";
+import { fetchTransport } from "./shared/infrastructure/fetch-transport";
 const origin = location.origin;
 const path = location.pathname;
 const client = path.startsWith("/client-a")
@@ -183,7 +194,8 @@ function Login() {
     [identifier, setIdentifier] = useState(""),
     [secret, setSecret] = useState(""),
     [captchaToken, setCaptchaToken] = useState(""),
-    [captchaRevision, setCaptchaRevision] = useState(0);
+    [captchaRevision, setCaptchaRevision] = useState(0),
+    [showPassword, setShowPassword] = useState(false);
   useEffect(() => {
     json(url + "/details")
       .then((x) => {
@@ -194,6 +206,7 @@ function Login() {
         setError("درخواست ورود منقضی شده است. دوباره از محصول وارد شوید."),
       );
   }, [url]);
+  useEffect(() => { setShowPassword(false); }, [mode]);
   async function send(action: string, body: Row) {
     const primary = ["password", "otp/request", "google"].includes(action);
     if (primary && data?.captcha?.required && !captchaToken) {
@@ -251,7 +264,7 @@ function Login() {
         className="auth-hero"
         style={
           data?.branding?.color
-            ? { background: data.branding.color }
+            ? { "--tenant-accent": data.branding.color } as React.CSSProperties
             : undefined
         }
       >
@@ -282,20 +295,21 @@ function Login() {
         </div>
       </section>
       <main className="auth-main">
-        <div className="auth-card">
-          <div className="eyebrow">درگاه ورود امن</div>
+        <div className="auth-card login-card">
+          <div className="auth-topline"><span className="secure-badge"><Lock size={14} aria-hidden="true" /> درگاه ورود امن</span><ThemeToggle /></div>
           <h2>
             {data?.prompt === "consent"
               ? "تأیید دسترسی"
               : "به حساب خود وارد شوید"}
           </h2>
           <p>
-            {data?.client ? "محصول: " + data.client : "در حال بررسی درخواست..."}
+            {data?.client ? <>ورود به <bdi>{data.branding?.name || data.client}</bdi></> : "در حال بررسی درخواست..."}
           </p>
+          {!data && !error && <div className="login-loading" role="status"><span className="loading-dot" /> در حال آماده‌سازی درگاه ورود…</div>}
           {error && <Notice>{error}</Notice>}
           {data?.prompt === "consent" ? (
             <>
-              <p>این محصول درخواست دسترسی به اطلاعات زیر را دارد:</p>
+              <div className="consent-info"><ShieldCheck size={24} aria-hidden="true"/><p>این محصول درخواست دسترسی به اطلاعات زیر را دارد. موارد درخواستی را پیش از ادامه بررسی کنید.</p></div>
               <div className="chips">
                 {data.scopes.map((s: string) => (
                   <span key={s}>{s}</span>
@@ -317,7 +331,8 @@ function Login() {
             </>
           ) : (
             data && (
-              <form onSubmit={submit}>
+              <form onSubmit={submit} aria-busy={busy}>
+                <div className="login-method"><span className="method-icon">{mode === "otp" || mode === "code" ? <Smartphone size={21} aria-hidden="true" /> : <Fingerprint size={21} aria-hidden="true" />}</span><div><strong>{mode === "otp" ? "رمز یک‌بارمصرف" : mode === "code" ? "تأیید شماره موبایل" : mode === "mfa" ? "تأیید دومرحله‌ای" : "ورود با حساب"}</strong><small>{mode === "otp" ? "شماره‌تان را وارد کنید" : mode === "code" ? "کد ارسال‌شده را وارد کنید" : mode === "mfa" ? "از برنامه احراز هویت استفاده کنید" : "با اطلاعات هویت سازمانی خود"}</small></div></div>
                 {mode !== "code" && mode !== "mfa" && (
                   <label>
                     {mode === "otp"
@@ -325,7 +340,8 @@ function Login() {
                       : "نام کاربری، ایمیل یا شماره موبایل"}
                     <input
                       dir="ltr"
-                      autoComplete="username"
+                      autoComplete={mode === "otp" ? "tel" : "username"}
+                      inputMode={mode === "otp" ? "tel" : undefined}
                       required
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
@@ -339,9 +355,10 @@ function Login() {
                       : mode === "code"
                         ? "کد تأیید شش‌رقمی"
                         : "رمز عبور"}
-                    <input
+                    <div className={"secret-field " + (mode === "code" ? "otp-code-field" : "")}><input
                       dir="ltr"
-                      type={mode === "password" ? "password" : "text"}
+                      type={mode === "password" && !showPassword ? "password" : "text"}
+                      aria-label={mode === "mfa" ? "کد Authenticator یا کد بازیابی" : mode === "code" ? "کد تأیید شش‌رقمی" : "رمز عبور"}
                       inputMode={mode === "code" ? "numeric" : undefined}
                       autoComplete={
                         mode === "password"
@@ -355,6 +372,7 @@ function Login() {
                       value={secret}
                       onChange={(e) => setSecret(e.target.value)}
                     />
+                    {mode === "password" && <button className="visibility-toggle" type="button" aria-label={showPassword ? "پنهان کردن رمز" : "نمایش رمز"} aria-pressed={showPassword} onClick={() => setShowPassword(v => !v)}>{showPassword ? <EyeOff size={19} aria-hidden="true"/> : <Eye size={19} aria-hidden="true"/>}</button>}</div>
                   </label>
                 )}
                 {["password", "otp"].includes(mode) && (
@@ -382,7 +400,7 @@ function Login() {
                 {mode !== "mfa" && data.googleEnabled && (
                   <button
                     type="button"
-                    className="secondary"
+                    className="secondary auth-alt" disabled={busy}
                     onClick={() => send("google", {})}
                   >
                     ورود با Google
@@ -391,7 +409,7 @@ function Login() {
                 {mode !== "mfa" && data.otpEnabled && (
                   <button
                     type="button"
-                    className="secondary"
+                    className="secondary auth-alt" disabled={busy}
                     onClick={() => {
                       setMode(mode === "password" ? "otp" : "password");
                       setSecret("");
@@ -446,7 +464,7 @@ function App() {
       manager.events.removeUserUnloaded(unloaded);
     };
   }, []);
-  if (loading) return <div className="center">در حال بارگذاری…</div>;
+  if (loading) return <LoadingPage />;
   if (!user)
     return (
       <div className="auth-page">
@@ -464,6 +482,7 @@ function App() {
         </section>
         <main className="auth-main">
           <div className="auth-card">
+            <div className="auth-topline"><span className="secure-badge"><ShieldCheck size={14} aria-hidden="true"/> ورود سازمانی</span><ThemeToggle /></div>
             <div className="eyebrow">
               {client === "imbria-console" ? "کنسول مدیریتی" : client}
             </div>
@@ -554,6 +573,7 @@ function Onboarding() {
       </section>
       <main className="auth-main">
         <div className="auth-card">
+          <div className="auth-topline"><span className="secure-badge"><Building2 size={14} aria-hidden="true"/> ثبت سازمان</span><ThemeToggle /></div>
           <div className="eyebrow">فضای سازمانی</div>
           <h2>{accept ? "تکمیل ثبت سازمان" : "ایجاد سازمان جدید"}</h2>
           {error && <Notice>{error}</Notice>}
@@ -679,6 +699,7 @@ function AccountFlow() {
       </section>
       <main className="auth-main">
         <div className="auth-card">
+          <div className="auth-topline"><span className="secure-badge"><Lock size={14} aria-hidden="true"/> امنیت حساب</span><ThemeToggle /></div>
           <div className="eyebrow">مدیریت حساب</div>
           <h2>
             {kind === "invite"
@@ -788,8 +809,8 @@ function AccountSecurity({ user }: { user: User }) {
   };
   return (
     <main className="product-view">
-      <Brand />
-      <div className="panel">
+      <div className="product-top"><Brand /><ThemeToggle /></div>
+      <div className="panel account-panel">
         <h1>امنیت حساب من</h1>
         {error && <Notice>{error}</Notice>}
         {done ? (
@@ -862,7 +883,7 @@ function Console({ user }: { user: User }) {
   const [me, setMe] = useState<Row>(),
     [orgs, setOrgs] = useState<Row[]>([]),
     [org, setOrg] = useState(""),
-    [tab, setTab] = useState("dashboard"),
+    [tab, setTab] = useState<ManagementPage>("dashboard"),
     [apps, setApps] = useState<Row[]>([]),
     [members, setMembers] = useState<Row[]>([]),
     [app, setApp] = useState(""),
@@ -904,15 +925,9 @@ function Console({ user }: { user: User }) {
     setNewClientSecret(undefined); setError(""); setMessage("");
     setOrgLoading(Boolean(value));
   }
-  const api = (p: string, method = "GET", body?: Row) =>
-    json("/api/v1" + p, {
-      method,
-      headers: {
-        Authorization: "Bearer " + user.access_token,
-        ...(body ? { "Content-Type": "application/json" } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
+  // Existing generic administrative record UI uses the feature application port.
+  const request = createManagementClient(fetchTransport, user.access_token);
+  const api = (p: string, method = "GET", body?: Row) => request<any>(p, method, body);
   const orgPath = "/organizations/" + org;
   async function refreshOrgs() {
     const o = await api("/organizations");
@@ -1044,6 +1059,12 @@ function Console({ user }: { user: User }) {
     ) as Record<string, string>;
     submit(f);
   }
+  useEffect(() => {
+    if (!mobileNav) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setMobileNav(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileNav]);
   const menu = [
     ["dashboard", "نمای کلی", LayoutGrid],
     ["organizations", "سازمان‌ها", Building2],
@@ -1051,24 +1072,23 @@ function Console({ user }: { user: User }) {
     ["groups", "گروه‌های دسترسی", Users],
     ["applications", "محصولات و Clientها", Layers],
     ["roles", "نقش‌ها و دسترسی", KeyRound],
-    ...(me?.platformAdmin ? [["entitlements", "اشتراک و سیاست پلن", Layers] as const] : []),
+    ["entitlements", "اشتراک و سیاست پلن", Layers],
     ["sessions", "نشست‌های فعال", Lock],
     ["audit", "گزارش حسابرسی", History],
-    ...(providers
-      ? [["providers", "ارائه‌دهندگان هویت و اعلان", Activity] as const]
-      : []),
-    ...(mailEnabled
-      ? [["mail", "صندوق ایمیل آزمایشی", Activity] as const]
-      : []),
-    ...(sandboxEnabled
-      ? [["sandbox", "صندوق پیامک آزمایشی", Activity] as const]
-      : []),
+    ["providers", "ارائه‌دهندگان هویت و اعلان", Activity],
+    ["mail", "صندوق ایمیل آزمایشی", Activity],
+    ["sandbox", "صندوق پیامک آزمایشی", Activity],
   ] as const;
+  const visibleMenu = menu.filter(([page]) => managementPageVisible(page,{platformAdmin:!!me?.platformAdmin,providerStatus:!!providers,mailInbox:mailEnabled,smsInbox:sandboxEnabled}));
+  function navigate(key: ManagementPage) {
+    ++scope.current.page; setNewClientSecret(undefined); setTab(key); setMobileNav(false);
+  }
   if (client !== "imbria-console")
     return (
       <main className="product-view">
-        <Brand />
+        <div className="product-top"><Brand /><ThemeToggle /></div>
         <div className="panel">
+          <div className="product-success"><CheckCircle2 size={30} aria-hidden="true"/></div>
           <div className="eyebrow">{client.toUpperCase()}</div>
           <h1>ورود یکپارچه موفق بود</h1>
           <p>{me?.name ?? user.profile.name}</p>
@@ -1112,24 +1132,19 @@ function Console({ user }: { user: User }) {
     <div className="layout">
       <aside className={mobileNav ? "sidebar open" : "sidebar"}>
         <Brand />
-        <div className="nav-caption">فضای مدیریت</div>
+        <div className="workspace-identity"><span className="workspace-mark"><Building2 size={17} aria-hidden="true"/></span><div><small>فضای مدیریت</small><strong>{orgs.find(o => o.id === org)?.name || "Imbria Platform"}</strong></div></div>
         <nav aria-label="ناوبری مدیریت" className="nav-list">
-        {menu.map(([key, label, Icon]) => (
+        {managementSections.map(section => <div className="nav-group" key={section.label}><div className="nav-caption">{section.label}</div>{visibleMenu.filter(([key]) => section.keys.includes(key)).map(([key, label, Icon]) => (
           <button
             key={key}
             className={"nav " + (key === tab ? "active" : "")}
             aria-current={key === tab ? "page" : undefined}
-            onClick={() => {
-              ++scope.current.page;
-              setNewClientSecret(undefined);
-              setTab(key);
-              setMobileNav(false);
-            }}
+            onClick={() => navigate(key)}
           >
             <Icon size={20} />
             {label}
           </button>
-        ))}
+        ))}</div>)}
         </nav>
         <div className="side-bottom">
           <div className="user-avatar">{me?.name?.slice(0, 1) ?? "A"}</div>
@@ -1157,11 +1172,11 @@ function Console({ user }: { user: User }) {
             <Menu />
           </button>
           <div>
-            <div className="eyebrow">کنسول سازمانی</div>
-            <h1>{menu.find((x) => x[0] === tab)?.[1]}</h1>
+            <div className="eyebrow top-breadcrumb">کنسول سازمانی <span aria-hidden="true">/</span> مدیریت دسترسی</div>
+            <h1>{visibleMenu.find((x) => x[0] === tab)?.[1]}</h1>
           </div>
-          <div className="tenant-select">
-            <Building2 size={18} />
+          <div className="workspace-controls"><ThemeToggle /><div className="tenant-select">
+            <Building2 size={18} aria-hidden="true" />
             <select
               aria-label="سازمان فعال"
               value={org}
@@ -1174,7 +1189,7 @@ function Console({ user }: { user: User }) {
                 </option>
               ))}
             </select>
-          </div>
+          </div></div>
         </header>
         {orgLoading && <div className="workspace-loading" role="status"><span className="loading-dot" /> در حال دریافت اطلاعات سازمان…</div>}
         {error && <Notice>{error}</Notice>}
@@ -1214,13 +1229,13 @@ function Console({ user }: { user: User }) {
                 </article>
               ))}
             </div>
-            <section className="panel">
-              <h2>رخدادهای اخیر</h2>
+            <div className="dashboard-grid"><section className="panel dashboard-events">
+              <div className="panel-heading"><div><h2>رخدادهای اخیر</h2><p>آخرین فعالیت‌های ثبت شده در این سازمان</p></div><button type="button" className="secondary small" onClick={() => navigate("audit")}>همه رخدادها <ChevronLeft size={15}/></button></div>
               <Records
                 rows={events.slice(0, 8)}
                 cols={["action", "subject", "created_at"]}
               />
-            </section>
+            </section><section className="panel dashboard-shortcuts"><div className="panel-heading"><div><h2>دسترسی سریع</h2><p>ابزارهای پرکاربرد مدیریت</p></div><Settings2 size={20} aria-hidden="true" /></div>{([ ["users", "مدیریت اعضا", "دعوت و وضعیت حساب‌ها", Users], ["applications", "اتصال محصول", "تنظیم OAuth Client", Layers], ["roles", "تعریف سیاست", "نقش‌ها و مجوزهای محصول", KeyRound] ] as const).map(([key,title,description,Icon]) => <button key={key} type="button" className="quick-action" onClick={() => navigate(key)}><span className="quick-icon"><Icon size={20} aria-hidden="true"/></span><span className="quick-label"><strong>{title}</strong><small>{description}</small></span><ArrowUpLeft size={16} aria-hidden="true"/></button>)}</section></div>
           </>
         )}
         {tab === "organizations" && (
@@ -1938,6 +1953,7 @@ function Console({ user }: { user: User }) {
               فقط کدهای منقضی‌نشده محیط ایزوله تست نمایش داده می‌شوند. پیامکی به
               مقصد واقعی ارسال نمی‌شود.
             </p>
+            <a className="sandbox-workspace-link" href="/sandbox-inbox" target="_blank" rel="noreferrer"><Smartphone size={17} aria-hidden="true"/> ورود به محیط مستقل دریافت پیامک <ArrowUpLeft size={17} aria-hidden="true"/></a>
             <button
               className="secondary"
               onClick={() =>
@@ -2046,7 +2062,7 @@ function Records({
   action?: (r: Row) => ReactNode;
 }) {
   if (!rows.length)
-    return <div className="empty">موردی برای نمایش وجود ندارد.</div>;
+    return <EmptyState detail="هنوز رکوردی در این بخش ثبت نشده است." />;
   return (
     <div className="table-scroll">
       <table>

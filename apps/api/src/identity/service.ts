@@ -14,7 +14,9 @@ import {
 import { promisify } from "node:util";
 import { Database, Sql } from "../platform/db.js";
 import { config, readSecrets } from "../platform/config.js";
+import { INBOX_CLIENT, inboxEnabled } from "../sandbox-inbox/policy.js";
 import { NotificationService } from "../notification/service.js";
+import { normalizeMobile } from "./domain/mobile.js";
 const scrypt = promisify(cb);
 export async function hashPassword(password: string) {
   const salt = randomBytes(16).toString("hex");
@@ -29,14 +31,7 @@ export async function verifyPassword(password: string, encoded: string) {
   const expected = Buffer.from(digest ?? "", "hex");
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
-export function normalizeMobile(value: string) {
-  const digits = value
-    .replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c)))
-    .replace(/[٠-٩]/g, (c) => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
-    .replace(/[\s-]/g, "");
-  const n = digits.replace(/^(?:\+98|0098|98|0)/, "");
-  return /^9\d{9}$/.test(n) ? "+98" + n : undefined;
-}
+export { normalizeMobile } from "./domain/mobile.js";
 export async function audit(
   q: Sql,
   action: string,
@@ -89,6 +84,7 @@ export class IdentityService {
       return false;
     const u = await this.user(id);
     if (!u) return false;
+    if (client === INBOX_CLIENT) return inboxEnabled() && u.platform_admin;
     if (client === "imbria-account") return true;
     if (client === "imbria-developer")
       return !!(
@@ -161,7 +157,7 @@ export class IdentityService {
     client: string,
     ip: string,
   ) {
-    if (config.otpMode === "disabled")
+    if (client === INBOX_CLIENT || config.otpMode === "disabled")
       throw new UnauthorizedException("OTP unavailable");
     const mobile = normalizeMobile(identifier);
     if (!mobile) throw new UnauthorizedException("Invalid mobile");
@@ -188,6 +184,7 @@ export class IdentityService {
     if (config.otpMode === "test") return code;
   }
   async verifyOtp(uid: string, code: string, client: string, ip: string) {
+    if (client === INBOX_CLIENT) throw new UnauthorizedException("OTP unavailable");
     await this.throttle("verify-ip:" + ip, 40, 300);
     const found = await this.db.query(
       "UPDATE otp_challenges SET attempts=attempts+1,used=(digest=$2 OR attempts>=4) WHERE interaction_id=$1 AND used=false AND expires_at>now() AND attempts<5 RETURNING identity_id,digest",

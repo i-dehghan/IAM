@@ -86,3 +86,16 @@ checks still apply, including live denial and revocation.
 ## Stage 6 implementation checkpoint
 
 An independent audit projection worker now consumes a PostgreSQL transactional outbox with idempotent projection. The authoritative audit history is still read directly for immediate reporting; no distributed authorization state. Optional Redis caches only the public plan catalog per issuer for at most 30 seconds; all security decisions remain in PostgreSQL. Separate physical data ownership and production HA are future work requiring measured workload and operator-provided infrastructure.
+
+## 0.20 checkpoint — separated deployment and DDD
+
+The owner selected actual DDD and microservices with independent handoffs.
+ADR 0001 is retained for the historical starting point. The new independent
+Audit and Notification receivers own separate PostgreSQL databases, process,
+package lock, deployment files and versioned private APIs; the core's
+transactional outbox relays remain core-side. Identity/token/session and
+authoritative Access snapshot stay cohesive; legacy co-located workers remain
+compatible. See [current architecture](../architecture/DDD_MICROSERVICES_FA.md)
+and [component handoff](../../deploy/components/README.md). Static console and
+a separate sandbox-only inbox client are independently packaged; other console
+screens are still one build, not independently deployed micro-frontends.

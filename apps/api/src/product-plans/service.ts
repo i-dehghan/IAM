@@ -1,5 +1,6 @@
 import {
   Injectable,
+  BadRequestException,
   ForbiddenException,
   NotFoundException,
   ConflictException,
@@ -9,14 +10,8 @@ import { Database, type Sql } from "../platform/db.js";
 import type { Principal } from "../directory/management.js";
 import { audit } from "../identity/service.js";
 
-export type ProductPlanSnapshot = {
-  name: string;
-  currency: "IRR" | "USD" | "EUR";
-  priceMinor: number;
-  billingInterval: "one_time" | "monthly" | "yearly";
-  modules: { code: string; name: string }[];
-  enabled: boolean;
-};
+import { validPlanSnapshot, validModuleCode, MAX_PRODUCT_PLANS, nextRevision, type ProductPlanSnapshot } from "./domain/plan.js";
+export type { ProductPlanSnapshot } from "./domain/plan.js";
 
 @Injectable()
 export class ProductPlanService {
@@ -44,7 +39,7 @@ export class ProductPlanService {
   }
   async activeCatalog(p: Principal) {
     if (!p.scopes.includes("openid") ||
-        ["imbria-console", "imbria-account", "imbria-developer"].includes(p.client))
+        ["imbria-console", "imbria-account", "imbria-developer", "imbria-sandbox-inbox"].includes(p.client))
       throw new ForbiddenException("Application user token required");
     // Authorization and plan reads use one snapshot. The application and
     // tenant are resolved from the verified token, never query parameters.
@@ -111,13 +106,14 @@ export class ProductPlanService {
     code: string,
     x: ProductPlanSnapshot,
   ) {
+    if (!validModuleCode(code) || !validPlanSnapshot(x)) throw new BadRequestException("Invalid product plan");
     return this.db.tx(async (q) => {
       await this.scope(q, p, org, app);
       const [count] = await q.query(
         "SELECT count(*)::int AS n FROM product_plans WHERE organization_id=$1 AND application_id=$2",
         [org, app],
       );
-      if (count.n >= 100)
+      if (count.n >= MAX_PRODUCT_PLANS)
         throw new ConflictException("Product plan limit reached");
       const id = randomUUID();
       const [inserted] = await q.query(
@@ -139,6 +135,7 @@ export class ProductPlanService {
     expected: number,
     x: ProductPlanSnapshot,
   ) {
+    if (!validPlanSnapshot(x)) throw new BadRequestException("Invalid product plan");
     return this.db.tx(async (q) => {
       await this.scope(q, p, org, app);
       const [previous] = await this.current(q, org, app, id);
@@ -147,12 +144,13 @@ export class ProductPlanService {
         throw new ConflictException(
           "Product plan changed; reload before editing",
         );
-      if (expected >= 100)
+      const revision = nextRevision(previous.version, expected);
+      if (revision === null)
         throw new ConflictException("Product plan revision limit reached");
-      await this.insertVersion(q, id, expected + 1, x);
+      await this.insertVersion(q, id, revision, x);
       await q.query("UPDATE product_plans SET latest_version=$2 WHERE id=$1", [
         id,
-        expected + 1,
+        revision,
       ]);
       await audit(q, "product_plan.revised", p.id, org, id);
       return (await this.current(q, org, app, id))[0];

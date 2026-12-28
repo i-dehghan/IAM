@@ -34,8 +34,9 @@ import { assertCapacity } from "../saas/quota.js";
 import { OidcService } from "../protocol/service.js";
 import { decryptCode as readSandboxCode } from "../notification/service.js";
 import { LoginUiPolicy } from "../protocol/login-ui.js";
+import { INBOX_CLIENT } from "../sandbox-inbox/policy.js";
 import { config } from "../platform/config.js";
-import { planContext, planAllowsPermission, planAllowsModule, effectivePermissions, type PlanPolicy, type ActiveSubscription } from "../entitlements/policy.js";
+import { AccessService } from "../access/application/access-service.js";
 import {
   parse,
   uuid,
@@ -68,6 +69,10 @@ export class TokenGuard implements CanActivate {
     const p = t ? await this.oidc.principal(t) : undefined;
     if (!p || !(await this.identities.allowed(p.id, p.client)))
       throw new UnauthorizedException();
+    if (p.client === INBOX_CLIENT &&
+        !((req.method === "GET" && req.path === "/api/v1/sandbox/inbox/messages") ||
+          (req.method === "POST" && /^\/api\/v1\/sandbox\/inbox\/messages\/[0-9a-f-]{36}\/reveal$/i.test(req.path))))
+      throw new ForbiddenException();
     req.principal = p;
     return true;
   }
@@ -77,6 +82,7 @@ export class DirectoryService {
   constructor(
     private db: Database,
     private identities: IdentityService,
+    private access: AccessService,
   ) {}
   async admin(p: Principal, org?: string) {
     if (p.client !== "imbria-console") throw new ForbiddenException();
@@ -213,136 +219,14 @@ export class DirectoryService {
       );
     });
   }
-  // One snapshot covers membership, application status, identity, roles and
-  // explicit denies. Neither caller-provided tenant IDs nor platform roles
-  // may widen the application token's authorization.
-  private async applicationContext(p: Principal) {
-    if (
-      !p.scopes.includes("openid") ||
-      ["imbria-console", "imbria-account", "imbria-developer"].includes(
-        p.client,
-      )
-    )
-      throw new ForbiddenException("Application user token required");
-    const [context] = await this.db.query<{
-      organization_id:string;
-      authorization_mode:"centralized"|"identity_only";
-      name:string; username:string|null; email:string|null; email_verified_at:string|null; mobile:string|null;
-      roles:{id:string;name:string}[]; acl_permissions:string[];
-      plan_policy:PlanPolicy|null; active_subscriptions:ActiveSubscription[];
-    }>(
-      `WITH target AS (
-        SELECT a.id,a.organization_id,o.authorization_mode,i.name,i.username,i.email,i.email_verified_at,i.mobile
-        FROM applications a JOIN memberships m ON m.organization_id=a.organization_id AND m.identity_id=$1
-        JOIN organizations o ON o.id=a.organization_id JOIN identities i ON i.id=m.identity_id
-        WHERE a.id=$2 AND a.enabled AND o.enabled AND m.enabled AND i.enabled
-      ), plan_policy AS (
-        SELECT p.catalog_application_id,p.permission_modules
-        FROM application_plan_policies p JOIN target t ON t.id=p.application_id AND t.organization_id=p.organization_id
-      ), active_subscriptions AS (
-        SELECT s.id,s.plan_id,s.plan_version,v.name,v.modules,s.starts_at,s.ends_at
-        FROM business_plan_subscriptions s
-        JOIN target t ON t.id=s.application_id AND t.organization_id=s.organization_id
-        JOIN plan_policy p ON p.catalog_application_id=s.catalog_application_id
-        JOIN product_plan_versions v ON v.plan_id=s.plan_id AND v.version=s.plan_version
-        WHERE s.revoked_at IS NULL AND s.starts_at<=now() AND s.ends_at>now() AND v.enabled
-      ), assigned_roles AS (
-        SELECT r.id,r.name FROM assignments x JOIN roles r ON r.id=x.role_id
-        JOIN target t ON t.id=r.application_id WHERE x.identity_id=$1
-        UNION
-        SELECT r.id,r.name FROM access_group_members gm JOIN access_groups g ON g.id=gm.group_id
-        JOIN access_group_roles gr ON gr.group_id=g.id JOIN roles r ON r.id=gr.role_id
-        JOIN target t ON t.id=r.application_id AND t.organization_id=g.organization_id
-        WHERE gm.identity_id=$1
-      ), grants AS (
-        SELECT rp.code FROM assigned_roles r JOIN role_permissions rp ON rp.role_id=r.id
-        JOIN target t ON t.id=rp.application_id
-        UNION
-        SELECT ao.code FROM access_overrides ao JOIN target t ON t.id=ao.application_id
-        WHERE ao.identity_id=$1 AND ao.allowed
-      ), effective AS (
-        SELECT DISTINCT grants.code FROM grants WHERE NOT EXISTS(
-          SELECT 1 FROM access_overrides d WHERE d.identity_id=$1
-          AND d.application_id=$2 AND d.code=grants.code AND NOT d.allowed
-        )
-      )
-      SELECT target.*,
-        CASE WHEN target.authorization_mode='centralized' THEN COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name,id) FROM assigned_roles),'[]'::jsonb) ELSE '[]'::jsonb END AS roles,
-        CASE WHEN target.authorization_mode='centralized' THEN COALESCE((SELECT jsonb_agg(code ORDER BY code) FROM effective),'[]'::jsonb) ELSE '[]'::jsonb END AS acl_permissions,
-        (SELECT to_jsonb(p) FROM plan_policy p) AS plan_policy,
-        COALESCE((SELECT jsonb_agg(s) FROM active_subscriptions s),'[]'::jsonb) AS active_subscriptions
-      FROM target`,
-      [p.id, p.client],
-    );
-    if (!context) throw new ForbiddenException();
-    const policy = context.plan_policy as PlanPolicy | null;
-    const plan = planContext(policy, context.active_subscriptions as ActiveSubscription[]);
-    const mapping = policy?.permission_modules ?? [];
-    const mode = context.authorization_mode as "centralized" | "identity_only";
-    const acl = context.acl_permissions as string[];
-    return {...context, plan, mapping, acl, mode, permissions:effectivePermissions(mode,acl,plan,mapping)};
-  }
-  async permissions(p: Principal) {
-    const context = await this.applicationContext(p);
-    return {
-      subject: p.id,
-      application: p.client,
-      organizationId: context.organization_id,
-      authorizationMode: context.mode,
-      planEntitlements: context.plan,
-      roles: context.roles as { id: string; name: string }[],
-      permissions: context.permissions as string[],
-    };
-  }
-  async accessDecision(p: Principal, permission: string) {
-    const context = await this.applicationContext(p);
-    const aclAllowed = context.mode === "centralized" ? context.acl.includes(permission) : null;
-    const planAllowed = planAllowsPermission(context.plan,context.mapping,permission);
-    return {
-      subject:p.id,application:p.client,organizationId:context.organization_id,
-      authorizationMode:context.mode,roles:context.roles,permissions:context.permissions,
-      planEntitlements:context.plan,aclAllowed,planAllowed,allowed:aclAllowed === true && planAllowed,
-    };
-  }
-  async moduleDecision(p: Principal,module: string) {
-    const context=await this.applicationContext(p);
-    return {subject:p.id,application:p.client,organizationId:context.organization_id,
-      authorizationMode:context.mode,module,planEntitlements:context.plan,
-      planAllowed:planAllowsModule(context.plan,module)};
-  }
-  async profile(p: Principal) {
-    const context = await this.applicationContext(p);
-    return {
-      issuer: config.origin + "/oidc",
-      subject: p.id,
-      application: p.client,
-      organizationId: context.organization_id,
-      authorizationMode: context.mode,
-      planEntitlements: context.plan,
-      tokenExpiresAt: p.expiresAt,
-      roles: context.roles as { id: string; name: string }[],
-      permissions: context.permissions as string[],
-      ...(p.scopes.includes("profile")
-        ? {
-            name: context.name,
-            username: context.username,
-          }
-        : {}),
-      ...(p.scopes.includes("email")
-        ? {
-            email: context.email,
-            emailVerified: !!context.email_verified_at,
-          }
-        : {}),
-      ...(p.scopes.includes("phone")
-        ? {
-            mobile: context.mobile,
-            // A stored mobile or a sandbox OTP is not durable proof of ownership.
-            mobileVerified: false,
-          }
-        : {}),
-    };
-  }
+  // Compatibility façade for current callers; the Access bounded context owns
+  // all product-profile and effective permission queries.
+  permissions(p: Principal) { return this.access.permissions(p); }
+  accessDecision(p: Principal, permission: string) { return this.access.accessDecision(p, permission); }
+  moduleDecision(p: Principal, module: string) { return this.access.moduleDecision(p, module); }
+  profile(p: Principal) { return this.access.profile(p); }
+
+
 }
 const orgBody = z.object({ slug, name }).strict();
 const memberBody = z
@@ -463,6 +347,7 @@ export class ManagementController {
         "imbria-console",
         "imbria-account",
         "imbria-developer",
+        "imbria-sandbox-inbox",
         "iam-console",
         "iam-account",
         "iam-developer",
@@ -521,6 +406,7 @@ export class ManagementController {
         "imbria-console",
         "imbria-account",
         "imbria-developer",
+        "imbria-sandbox-inbox",
         "iam-console",
         "iam-account",
         "iam-developer",
@@ -747,7 +633,7 @@ export class ManagementController {
     if (config.production || config.otpMode !== "sandbox")
       throw new NotFoundException();
     const rows = await this.db.query(
-      "SELECT id,interaction_id,recipient,ciphertext,created_at,expires_at FROM sandbox_messages WHERE expires_at>now() ORDER BY created_at DESC LIMIT 50",
+      "SELECT m.id,m.interaction_id,m.recipient,m.ciphertext,m.created_at,m.expires_at FROM sandbox_messages m JOIN otp_challenges c ON c.interaction_id=m.interaction_id WHERE m.expires_at>now() AND c.expires_at>now() AND NOT c.used ORDER BY m.created_at DESC LIMIT 50",
     );
     return rows.map(({ ciphertext, interaction_id, ...m }) => ({
       ...m,

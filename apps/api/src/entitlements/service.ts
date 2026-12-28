@@ -4,6 +4,7 @@ import { Database, type Sql } from "../platform/db.js";
 import { audit } from "../identity/service.js";
 import type { Principal } from "../directory/management.js";
 import type { ModuleMapping } from "./policy.js";
+import { validContractPeriod } from "./domain/period.js";
 
 @Injectable()
 export class EntitlementsAdmin {
@@ -72,8 +73,7 @@ export class EntitlementsAdmin {
     });
   }
   async grant(p:Principal,org:string,app:string,input:{planId:string;planVersion:number;startsAt:string;endsAt:string;contractReference:string}) {
-    const start=Date.parse(input.startsAt),end=Date.parse(input.endsAt);
-    if(!(Number.isFinite(start)&&Number.isFinite(end)&&end>start))throw new BadRequestException("Invalid entitlement period");
+    if(!validContractPeriod(input.startsAt,input.endsAt))throw new BadRequestException("Invalid entitlement period");
     return this.db.tx(async q=>{
       await this.operator(q,p);
       await this.target(q,org,app);

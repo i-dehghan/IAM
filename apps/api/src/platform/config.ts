@@ -88,15 +88,31 @@ if (
   throw new Error(
     "SMTP requires dedicated PostgreSQL, TLS port 465 or 587, credentials and sender",
   );
+const remoteSmsUrl = process.env.IMBRIA_SMS_DISPATCH_URL;
+const remoteSmsToken = process.env.IMBRIA_SMS_DISPATCH_TOKEN;
+const syntheticSmsDispatch = process.env.IMBRIA_SMS_DISPATCH_TEST === "1";
+if (remoteSmsUrl || remoteSmsToken || syntheticSmsDispatch) {
+  const target = new URL(remoteSmsUrl ?? "invalid");
+  const isLoopback = ["127.0.0.1", "localhost", "[::1]"].includes(target.hostname);
+  if (config.otpMode !== "kavenegar" || !config.databaseUrl ||
+      !remoteSmsToken || !/^[A-Za-z0-9_-]{43,256}$/.test(remoteSmsToken) ||
+      target.pathname !== "/internal/v1/sms/dispatch" || target.search || target.hash ||
+      target.username || target.password ||
+      (target.protocol !== "https:" && !(target.protocol === "http:" && isLoopback && !config.production)) ||
+      (syntheticSmsDispatch && (config.production || !isLoopback || process.env.IAM_TEST_EXTERNAL_POSTGRES !== "1")) ||
+      process.env.KAVENEGAR_API_KEY || process.env.KAVENEGAR_TEMPLATE)
+    throw new Error("Remote SMS transport requires the configured private endpoint and exclusive service credentials");
+}
 if (
   config.otpMode === "kavenegar" &&
   (!config.databaseUrl ||
-    !process.env.KAVENEGAR_API_KEY ||
-    !process.env.KAVENEGAR_TEMPLATE)
+    (!remoteSmsUrl && (!process.env.KAVENEGAR_API_KEY || !process.env.KAVENEGAR_TEMPLATE)))
 )
-  throw new Error(
-    "Kavenegar requires dedicated PostgreSQL, key and VerifyLookup template",
-  );
+  throw new Error("Kavenegar requires dedicated PostgreSQL and a local or remote SMS transport");
+export const remoteSms = remoteSmsUrl ? {
+  endpoint: remoteSmsUrl, token: remoteSmsToken!,
+  mode: (syntheticSmsDispatch ? "synthetic" : "kavenegar") as "synthetic" | "kavenegar",
+} : null;
 if (!!process.env.GOOGLE_CLIENT_ID !== !!process.env.GOOGLE_CLIENT_SECRET)
   throw new Error("Google federation requires both client ID and secret");
 

@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.16.0, independent integrations, UI/security review and multi-replica laboratory acceptance.
+Version: 0.20.0, DDD Access boundaries, independent Audit/Notification receivers, responsive console design system, dedicated Sandbox inbox. See latest section.
 Independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -18,9 +18,8 @@ Independent repository; no production deployment or real SMS sent.
   permission separation, management isolation, sandbox OTP session revocation, and parallel fake SMS outbox dispatch with unknown-outcome suppression. Real Chromium desktop/mobile acceptance passed: admin login and navigation, isolated sandbox OTP manually entered by a second browser, and SSO across two distinct clients.
 - Not yet verified: live Google/Kavenegar/SMTP, independent penetration
   test, real infrastructure HA/load/operational gates and pilot deployment.
-- Deployment boundaries: modular Nest core, independent Notification and Audit
-  workers via transactional outbox. See ADR 0001.
-- Next: verify current 0.16.0 hosted CI. Provision authorized sandbox
+- Deployment boundaries: cohesive Identity/Access core, independent Notification and Audit receiver services with separate PostgreSQL stores and private API, frontend feature contexts, independent Sandbox inbox. See ADR 0001 and DDD_MICROSERVICES_FA.md.
+- Next: verify exact 0.20.0 hosted CI. Provision authorized sandbox
   infrastructure and real provider configuration; onboard first actual product,
   measure destination load, perform independent security assessment, then
   release 1.0. No production deployment until operator acceptance.
@@ -482,3 +481,56 @@ Independent repository; no production deployment or real SMS sent.
   integration with approved payment/contract confirmation, configurable numeric
   module limits if needed, target infrastructure/provider/customer pilot.
   See docs/api/BUSINESS_ENTITLEMENTS_FA.md.
+
+
+## 0.20.0 — independent microservices, DDD and developer SMS inbox
+
+- Prior 0.19.0 commit 850228c was green on all six hosted jobs, run
+  52256843511. Access use case delegates through a typed snapshot port to
+  PostgreSQL, separate pure policy domain, retains one live authoritative
+  membership/ACL/contract snapshot; independent plan/period/mobile rules.
+  Existing API response contracts, atomic checks and tenant isolation retained.
+- Two independent NestJS services with their own package locks, Dockerfiles,
+  database binding/roles and private HTTP v1 contracts: Audit projects only
+  structured metadata through leased, idempotent retryable outbox; immediate
+  original History remains available. Notification consumes the core worker's
+  already-claimed command, records keyed fingerprint/idempotency and state only,
+  no raw code/recipient persistence; uncertain send never repeats. Real
+  provider config remains opt-in, no real external messages sent. Core migration
+  additive audit relay outbox columns and binding; receiver migrations only in
+  dedicated stores; cross-store guards. No old rows removed.
+- Separate sandbox inbox Vite entry and reserved client/realm, only active
+  platform administrator via password/PKCE and enrolled MFA, no OTP/Google or
+  refresh login for this client, code reveal audited, no codes in listing,
+  active/used/expired and origin checks, production disabled. Legacy platform
+  operator endpoint retained for compatibility. Synthetic OTP never reaches
+  Kavenegar; no provider credentials needed in Dev/Sandbox.
+- Shared Persian RTL/Vazirmatn design system and responsive light/dark
+  dashboard, grouped navigation, login/password toggle, shared UI states,
+  Developer Portal, plan/contract UI, frontend domain/application clients
+  with transport adapter. Separate inbox interface, explicit loading/expiry.
+- Component archive tooling (identity, notification, audit, console, inbox),
+  independently installable services, static edge sample and delivery docs.
+  The remaining Core modules are not falsely described as physical independent
+  services; Identity/Access stay cohesive for revocation/security. Older
+  admin forms remain partly integrated; console is not full Micro-Frontend.
+- Exact revision local and hosted evidence recorded after integrated gates.
+  Real DNS/TLS/server, real provider credentials, Billing integration and
+  independent operational security assessment remain future work.
+- Integrated local acceptance: exact Node/TypeScript builds for three packages;
+  PGlite 9/9 and native PostgreSQL 17.12 9/9 core tests, frontend domain/port
+  tests 4/4, independent Audit 3/3 and Notification 1/1; both standalone
+  receivers tested against separate physical databases, independent roles,
+  cross-connect denial, authenticated HTTP and certificate-verified HTTPS.
+  Audit competing relays, outage/lost acknowledgement/retry/lease, immutable
+  metadata and source binding; notification real core worker synthetic-only
+  dispatch, duplicate conflict, no raw OTP storage, restart and binding
+  passed. Backup restored 41 core tables with exact digests; plain/TLS
+  replica 300/300 each and private two-issuer test passed. Independent Nest
+  product same/cross-tenant and full real Chromium desktop/mobile regression
+  passed. Dedicated inbox browser passed on an isolated rerun, including
+  real OTP through product login, reveal audit, scope/origin/role/production
+  denials and token revocation. Initial simultaneous bundle rebuild overlapped
+  a browser navigation; use sequential build and browser gates. Five
+  component archives created and checksums validated. Hosted CI and actual
+  Docker builds remain pending at push; no local Docker executable.

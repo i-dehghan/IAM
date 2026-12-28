@@ -90,6 +90,15 @@ CREATE TABLE IF NOT EXISTS audit_events (id uuid PRIMARY KEY, organization_id uu
 CREATE INDEX IF NOT EXISTS audit_org_time_idx ON audit_events(organization_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS audit_outbox (event_id uuid PRIMARY KEY REFERENCES audit_events(id), created_at timestamptz NOT NULL DEFAULT now(), processed_at timestamptz);
 CREATE INDEX IF NOT EXISTS audit_outbox_pending_idx ON audit_outbox(created_at,event_id) WHERE processed_at IS NULL;
+-- A distinct delivery cursor/lease, never reuse the legacy local projection ACK.
+ALTER TABLE audit_outbox ADD COLUMN IF NOT EXISTS remote_delivered_at timestamptz;
+ALTER TABLE audit_outbox ADD COLUMN IF NOT EXISTS remote_attempts integer NOT NULL DEFAULT 0;
+ALTER TABLE audit_outbox ADD COLUMN IF NOT EXISTS remote_next_attempt_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE audit_outbox ADD COLUMN IF NOT EXISTS remote_lease_id uuid;
+ALTER TABLE audit_outbox ADD COLUMN IF NOT EXISTS remote_lease_until timestamptz;
+CREATE INDEX IF NOT EXISTS audit_outbox_remote_idx ON audit_outbox(remote_next_attempt_at,event_id) WHERE remote_delivered_at IS NULL;
+CREATE TABLE IF NOT EXISTS audit_relay_binding (singleton boolean PRIMARY KEY CHECK(singleton), destination_id uuid NOT NULL, source_issuer text NOT NULL, source_instance_id uuid);
+
 CREATE TABLE IF NOT EXISTS audit_projection (event_id uuid PRIMARY KEY REFERENCES audit_events(id),organization_id uuid,actor_id uuid,action text NOT NULL,subject text,occurred_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS audit_projection_org_time_idx ON audit_projection(organization_id,occurred_at DESC);
 CREATE TABLE IF NOT EXISTS imbria_schema_migrations (id text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
@@ -128,6 +137,9 @@ export class Database implements Sql, OnModuleDestroy {
       try {
         await c.query("BEGIN");
         await c.query("SELECT pg_advisory_xact_lock(190728311)");
+        const { rows: [externalStore] } = await c.query("SELECT to_regclass('audit_service_binding') IS NOT NULL AS audit, to_regclass('notification_instance') IS NOT NULL AS notification");
+        if (externalStore.audit) throw new Error("Identity cannot adopt an audit service database");
+        if (externalStore.notification) throw new Error("Identity cannot adopt a notification service database");
         // Bind a fresh private installation to its stable instance and issuer
         // inside the existing migration lock. A shared runtime cannot adopt
         // that database, and a private runtime cannot adopt an existing

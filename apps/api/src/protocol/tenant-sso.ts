@@ -1,5 +1,6 @@
 import { errors, interactionPolicy } from "oidc-provider";
 import type { Database } from "../platform/db.js";
+import { INBOX_CLIENT } from "../sandbox-inbox/policy.js";
 import { activeClient } from "./client-policy.js";
 
 export const SESSION_TTL_SECONDS = 28800;
@@ -8,6 +9,7 @@ const platformClients = new Set([
   "imbria-console",
   "imbria-account",
   "imbria-developer",
+  INBOX_CLIENT,
 ]);
 
 /**
@@ -35,7 +37,7 @@ export function tenantInteractionPolicy(db: Database) {
           : await activeClient(db, clientId);
         if (!platformClients.has(clientId) && !application)
           throw new errors.AccessDenied("Application not available");
-        const realm = platformClients.has(clientId)
+        const realm = clientId === INBOX_CLIENT ? "sandbox-inbox" : platformClients.has(clientId)
           ? "platform"
           : "tenant:" + application!.organization_id;
 

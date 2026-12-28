@@ -1,6 +1,6 @@
 {
   "name": "imbria-platform",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -25,7 +25,9 @@
     "worker:audit": "npm run worker:audit -w @imbria/api",
     "test:products": "npm run build -w @imbria/nest-product-example && node scripts/product-integration.mjs",
     "test:laravel": "npm run build -w @imbria/nest-product-example && node scripts/product-integration.mjs --laravel",
-    "test:dotnet": "npm run build -w @imbria/nest-product-example && node scripts/product-integration.mjs --dotnet"
+    "test:dotnet": "npm run build -w @imbria/nest-product-example && node scripts/product-integration.mjs --dotnet",
+    "bundle:component": "node scripts/bundle-component.mjs",
+    "worker:audit:relay": "node --env-file-if-exists=.env apps/api/dist/operations/audit-relay.js"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1",

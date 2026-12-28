@@ -112,6 +112,14 @@ try {
   await page.getByRole("button", { name: "ورود یکپارچه" }).click();
   await page.getByLabel("نام کاربری، ایمیل یا شماره موبایل").fill("admin");
   await page.getByLabel("رمز عبور", { exact: true }).fill(pass);
+  // The password visibility control changes presentation, not credential content.
+  const passwordInput = page.getByLabel("رمز عبور", {exact:true});
+  assert.equal(await passwordInput.getAttribute("type"),"password");
+  await page.getByRole("button",{name:"نمایش رمز"}).click();
+  assert.equal(await passwordInput.getAttribute("type"),"text");
+  assert.equal(await passwordInput.inputValue(),pass);
+  await page.getByRole("button",{name:"پنهان کردن رمز"}).click();
+  assert.equal(await passwordInput.getAttribute("type"),"password");
   await page.screenshot({ path: join(out, "login.png"), fullPage: true });
   await page.getByRole("button", { name: "ورود", exact: true }).click();
   await page.getByRole("button", { name: "تأیید و ادامه" }).click();
@@ -124,6 +132,15 @@ try {
   await page.getByLabel("سازمان فعال").selectOption(org);
   await page.locator(".workspace-body[aria-busy=false]").waitFor();
   await page.screenshot({ path: join(out, "dashboard.png"), fullPage: true });
+  const themeToggle = page.getByRole("button",{name:"تغییر پوسته"});
+  await themeToggle.click();
+  assert.equal(await page.locator("html").getAttribute("data-imbria-theme"),"dark");
+  assert.equal(await themeToggle.getAttribute("aria-pressed"),"true");
+  assert.equal(await page.locator(".quick-action").first().evaluate(e=>getComputedStyle(e).backgroundColor),"rgb(24, 36, 58)");
+  await page.screenshot({path:join(out,"dashboard-dark.png"),fullPage:true});
+  await themeToggle.click();
+  assert.equal(await page.locator("html").getAttribute("data-imbria-theme"),"light");
+  await page.evaluate(()=>localStorage.removeItem("imbria-appearance"));
   await page.getByRole("button", {name:"محصولات و Clientها"}).click();
   async function raceSwitch(targetPage, label, endpoint, expected) {
     let release, started;
@@ -175,6 +192,8 @@ try {
   await memberPage.goto(config.origin + "/client-a");
   await memberPage.getByRole("button", { name: "ورود یکپارچه" }).click();
   await memberPage.getByRole("button", { name: "ورود با پیامک" }).click();
+  assert.ok(await memberPage.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
+  await memberPage.screenshot({path:join(out,"otp-login-mobile.png"),fullPage:true});
   await memberPage
     .getByLabel("شماره موبایل", { exact: true })
     .fill("09000000001");
@@ -278,6 +297,13 @@ try {
     path: join(out, "developer-portal.png"),
     fullPage: true,
   });
+  const developerTheme = portalPage.getByRole("button",{name:"تغییر پوسته"});
+  assert.equal(await portalPage.locator("html").getAttribute("data-imbria-theme"),"dark");
+  await developerTheme.click();
+  assert.equal(await portalPage.locator("html").getAttribute("data-imbria-theme"),"light");
+  await portalPage.screenshot({path:join(out,"developer-light.png"),fullPage:true});
+  await developerTheme.click();
+  await portalPage.evaluate(()=>localStorage.removeItem("imbria-appearance"));
   await portalPage.getByRole("button",{name:"OAuth Clients"}).click();
   await raceSwitch(portalPage,"سازمان پرتال","/api/v1/developer/organizations/", portalPage.getByText("client-a",{exact:true}).first());
   await portalPage.setViewportSize({width:390,height:844});

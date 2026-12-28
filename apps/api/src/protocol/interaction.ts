@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { z } from "zod";
+import { INBOX_CLIENT } from "../sandbox-inbox/policy.js";
 import { config } from "../platform/config.js";
 import { OidcService } from "../protocol/service.js";
 import { CaptchaService } from "../security/captcha.js";
@@ -61,8 +62,8 @@ export class InteractionController {
       prompt: i.prompt.name,
       client: client?.clientName ?? String(i.params.client_id),
       scopes: String(i.params.scope ?? "").split(" "),
-      otpEnabled: config.otpMode !== "disabled",
-      googleEnabled: config.googleEnabled,
+      otpEnabled: i.params.client_id !== INBOX_CLIENT && config.otpMode !== "disabled",
+      googleEnabled: i.params.client_id !== INBOX_CLIENT && config.googleEnabled,
     };
   }
   @Post([":uid/password", ":uid/api/v1/password"])

@@ -248,6 +248,7 @@ export class DeveloperService {
         "imbria-console",
         "imbria-account",
         "imbria-developer",
+        "imbria-sandbox-inbox",
         "iam-console",
         "iam-account",
         "iam-developer",

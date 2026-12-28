@@ -1,0 +1,38 @@
+# Dedicated TLS SANDBOX only. Identity stays on loopback.
+# Install compiled console dist under /srv/imbria/console/<release>/ and
+# atomically switch the current symlink after an API compatibility check.
+# A production configuration must NOT serve the sandbox inbox entrypoint.
+server {
+    listen 443 ssl;
+    server_name sandbox.example.test;
+    ssl_certificate /etc/imbria/tls/fullchain.pem;
+    ssl_certificate_key /etc/imbria/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    if ($http_host != "sandbox.example.test") { return 421; }
+    root /srv/imbria/console/current;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    location ~ ^/(metrics|health|internal)(/|$) { return 404; }
+    location ^~ /assets/ {
+        try_files $uri =404;
+        expires 1y;
+    }
+    # The core checks Sandbox availability and authorizes every API call.
+    # Inbox HTML is served via the core's environment gate, not a static catch-all.
+    location ~ ^/(sandbox-inbox|sandbox-inbox\.html)(/|$) {
+        include /etc/imbria/identity-proxy.inc;
+    }
+    # GET shells only; OIDC interaction details and mutations are proxied.
+    location ~ ^/(|console(/callback)?|account(/(callback|invite|reset|recover|onboard(/accept)?))?|developer(/callback)?|interaction/[A-Za-z0-9_-]+|client-[ab](/callback)?)$ {
+        limit_except GET { deny all; }
+        add_header Cache-Control no-store always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy no-referrer always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'" always;
+        try_files /index.html =503;
+    }
+    location / { include /etc/imbria/identity-proxy.inc; }
+}

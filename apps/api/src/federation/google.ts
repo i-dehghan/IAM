@@ -1,3 +1,4 @@
+import { INBOX_CLIENT } from "../sandbox-inbox/policy.js";
 import {
   Controller,
   Body,
@@ -112,7 +113,7 @@ export class GoogleController {
   private async interaction(uid: string, req: Request, res: Response) {
     try {
       const item = await this.provider.provider.interactionDetails(req, res);
-      if (item.uid !== uid || item.prompt.name !== "login") throw new Error();
+      if (item.uid !== uid || item.prompt.name !== "login" || item.params.client_id === INBOX_CLIENT) throw new Error();
       return item;
     } catch {
       throw new BadRequestException("Invalid login interaction");

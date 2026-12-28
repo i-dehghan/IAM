@@ -6,6 +6,7 @@ import {
   Res,
   Req,
   HttpException,
+  NotFoundException,
   Catch,
   ExceptionFilter,
   ArgumentsHost,
@@ -29,6 +30,8 @@ import { DeveloperModule } from "./developer/module.js";
 import { LifecycleModule } from "./lifecycle/module.js";
 import { FederationModule } from "./federation/module.js";
 import { OperationsMetrics, MetricsController } from "./operations/metrics.js";
+import { SandboxInboxModule } from "./sandbox-inbox/module.js";
+import { inboxEnabled } from "./sandbox-inbox/policy.js";
 import { config, root } from "./platform/config.js";
 const consoleDir = resolve(root, "apps/console/dist");
 @Controller()
@@ -44,6 +47,12 @@ class ShellController {
       throw new ServiceUnavailableException("Database unavailable");
     }
     return { status: "ready" };
+  }
+  @Get(["sandbox-inbox", "sandbox-inbox/callback", "sandbox-inbox.html"])
+  inbox(@Res() res: Response) {
+    if (!inboxEnabled()) throw new NotFoundException();
+    res.setHeader("Cache-Control", "no-store");
+    res.sendFile(resolve(consoleDir, "sandbox-inbox.html"));
   }
   @Get([
     "",
@@ -80,6 +89,7 @@ class ShellController {
     SaasModule,
     ProductPlanModule,
     EntitlementsModule,
+    SandboxInboxModule,
   ],
   providers: [OperationsMetrics],
   controllers: [ShellController, MetricsController],

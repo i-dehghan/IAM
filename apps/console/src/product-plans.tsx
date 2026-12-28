@@ -2,36 +2,9 @@ import { useState, useEffect, useRef, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import { Plus, BookOpen } from "lucide-react";
 import "./product-plans.css";
-type ModuleItem = { code: string; name: string };
-type Plan = {
-  id: string;
-  code: string;
-  version: number;
-  name: string;
-  currency: "IRR" | "USD" | "EUR";
-  price_minor: string;
-  billing_interval: "one_time" | "monthly" | "yearly";
-  modules: ModuleItem[];
-  enabled: boolean;
-};
-type Draft = {
-  code: string;
-  name: string;
-  currency: Plan["currency"];
-  price: string;
-  interval: Plan["billing_interval"];
-  enabled: boolean;
-  modules: ModuleItem[];
-};
-const fresh = (): Draft => ({
-  code: "",
-  name: "",
-  currency: "IRR",
-  price: "0",
-  interval: "monthly",
-  enabled: true,
-  modules: [{ code: "", name: "" }],
-});
+import { fresh, minorPrice, type Draft, type Plan } from "./contexts/product-catalog/domain/plan";
+import { createCatalogClient } from "./contexts/product-catalog/application/client";
+import { fetchTransport } from "./shared/infrastructure/fetch-transport";
 const intervals = { one_time: "یک‌بار", monthly: "ماهانه", yearly: "سالانه" };
 const currencies = {
   IRR: "ریال (IRR)",
@@ -97,32 +70,11 @@ function Catalog({ user, org, app }: { user: User; org: string; app: string }) {
   const alive = useRef(false),
     lock = useRef(false),
     historyRequest = useRef(0);
-  const root =
-    "/api/v1/developer/organizations/" +
-    org +
-    "/applications/" +
-    app +
-    "/product-plans";
-  async function api(path = "", body?: Record<string, unknown>) {
-    const res = await fetch(root + path, {
-      method: body ? "POST" : "GET",
-      headers: {
-        Authorization: "Bearer " + user.access_token,
-        ...(body ? { "Content-Type": "application/json" } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    const result = await res.json();
-    if (!res.ok)
-      throw Error(
-        typeof result.message === "string" ? result.message : "درخواست ناموفق",
-      );
-    return result;
-  }
+  const catalog = createCatalogClient(fetchTransport, user.access_token, org, app);
   async function load() {
     setLoading(true);
     try {
-      const rows = await api();
+      const rows = await catalog.list();
       if (alive.current) setPlans(rows);
     } catch (e) {
       if (alive.current) setError((e as Error).message);
@@ -165,12 +117,8 @@ function Catalog({ user, org, app }: { user: User; org: string; app: string }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (lock.current) return;
-    const price = Number(draft.price);
-    if (
-      !/^\d+$/.test(draft.price) ||
-      !Number.isSafeInteger(price) ||
-      price < 0
-    ) {
+    const price = minorPrice(draft.price);
+    if (price === undefined) {
       setError("قیمت باید عدد صحیح نامنفی و معتبر باشد.");
       return;
     }
@@ -187,8 +135,8 @@ function Catalog({ user, org, app }: { user: User; org: string; app: string }) {
         modules: draft.modules,
         enabled: draft.enabled,
       };
-      await api(
-        editing ? "/" + editing.id + "/revisions" : "",
+      await catalog.save(
+        editing?.id,
         editing
           ? { ...data, expectedVersion: editing.version }
           : { ...data, code: draft.code },
@@ -208,7 +156,7 @@ function Catalog({ user, org, app }: { user: User; org: string; app: string }) {
     const request = ++historyRequest.current;
     setHistory(undefined);
     try {
-      const x = await api("/" + p.id + "/history");
+      const x = await catalog.history(p.id);
       if (alive.current && request === historyRequest.current) setHistory(x);
     } catch (e) {
       if (alive.current && request === historyRequest.current)

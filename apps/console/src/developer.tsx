@@ -11,10 +11,17 @@ import {
   LogOut,
   Copy,
   ExternalLink,
+  Boxes,
+  Settings2,
+  RefreshCw,
 } from "lucide-react";
 import "./developer.css";
 import { ProductPlans } from "./product-plans";
 import { PRODUCT_NAME } from "./brand";
+import { EmptyState, ThemeToggle } from "./shared/ui/primitives";
+import type { DeveloperPage } from "./contexts/developer-directory/domain/navigation";
+import { createDeveloperClient } from "./contexts/developer-directory/application/client";
+import { fetchTransport } from "./shared/infrastructure/fetch-transport";
 type Row = Record<string, any>;
 const fa = (v: number) => v.toLocaleString("fa-IR");
 export function DeveloperPortal({
@@ -31,7 +38,7 @@ export function DeveloperPortal({
     [app, setApp] = useState(""),
     [scopeOptions, setScopeOptions] = useState<Row[]>([]),
     [selected, setSelected] = useState<string[]>([]),
-    [tab, setTab] = useState("keys"),
+    [tab, setTab] = useState<DeveloperPage>("keys"),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [revealed, setRevealed] = useState<Row>(),
@@ -53,20 +60,8 @@ export function DeveloperPortal({
     setOrg(value); setApps([]); setKeys([]); setRevealed(undefined);
     setError(""); setNotice(""); setLoading(Boolean(value));
   }
-  const api = async (path: string, body?: Row) => {
-    const r = await fetch("/api/v1/developer" + path, {
-      method: body ? "POST" : "GET",
-      headers: {
-        Authorization: "Bearer " + user.access_token,
-        ...(body ? { "Content-Type": "application/json" } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    const x = await r.json();
-    if (!r.ok)
-      throw Error(typeof x.message === "string" ? x.message : "درخواست ناموفق");
-    return x;
-  };
+  const request = createDeveloperClient(fetchTransport, user.access_token);
+  const api = (path: string, body?: Row) => request<any>(path, body);
   const root = "/organizations/" + org;
   async function refresh() {
     if (!org || scope.current.org !== org) return;
@@ -145,12 +140,13 @@ export function DeveloperPortal({
             </small>
           </div>
         </div>
-        {(
+        <div className="dp-nav-heading">فضای توسعه و یکپارچه‌سازی</div>
+        <nav aria-label="ناوبری توسعه‌دهندگان" className="dp-nav-list">{(
           [
             ["keys", "کلیدهای API", KeyRound],
             ["clients", "OAuth Clients", ShieldCheck],
-            ["product-plans", "پلن‌های تجاری", Building2],
-            ["organization", "تنظیمات سازمان", Building2],
+            ["product-plans", "پلن‌های تجاری", Boxes],
+            ["organization", "تنظیمات سازمان", Settings2],
             ["docs", "مستندات اتصال", ExternalLink],
           ] as const
         ).map(([v, label, Icon]) => (
@@ -167,18 +163,18 @@ export function DeveloperPortal({
             <Icon size={20} />
             {label}
           </button>
-        ))}
+        ))}</nav>
         <button className="dp-nav dp-logout" onClick={onLogout}>
           <LogOut size={18} /> خروج از پرتال
         </button>
       </aside>
       <main className="dp-content">
-        <header className="flex items-center justify-between flex-wrap gap-4 mb-7">
+        <header className="dp-top-header flex items-center justify-between flex-wrap gap-4 mb-7">
           <div>
-            <p className="text-xs">DEVELOPER WORKSPACE</p>
+            <p className="eyebrow top-breadcrumb">پرتال توسعه‌دهندگان <span aria-hidden="true">/</span> فضای کار</p>
             <h1 className="text-2xl font-bold mt-1">مدیریت اتصال سرویس‌ها</h1>
           </div>
-          <label className="flex flex-row items-center gap-2">
+          <div className="dp-header-controls"><ThemeToggle /><label className="flex flex-row items-center gap-2">
             <Building2 size={20} />
             <select
               aria-label="سازمان پرتال"
@@ -194,11 +190,11 @@ export function DeveloperPortal({
             </select>
           </label>
           <button
-            className="dp-secondary"
+            className="dp-secondary dp-refresh" disabled={!org || loading || busy}
             onClick={() => refresh().catch((e) => setError(e.message))}
           >
-            به‌روزرسانی مصرف
-          </button>
+            <RefreshCw size={17} aria-hidden="true"/> به‌روزرسانی مصرف
+          </button></div>
         </header>
         {loading && <div className="dp-loading" role="status"><span className="loading-dot" /> در حال دریافت اطلاعات سازمان…</div>}
         {error && (
@@ -247,7 +243,7 @@ export function DeveloperPortal({
         </div>
         {tab === "keys" && (
           <section className="dp-panel">
-            <h2>کلیدهای API</h2>
+            <div className="panel-heading"><div><h2>کلیدهای API</h2><p>صدور، چرخش و ابطال کلیدهای محدود به محصول</p></div><KeyRound size={23} aria-hidden="true"/></div>
             {org && (
               <form
                 className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6"
@@ -339,7 +335,7 @@ export function DeveloperPortal({
             )}
             <div className="table-scroll">
               {!keys.length ? (
-                <div className="dp-empty">هنوز کلیدی ساخته نشده است.</div>
+                <EmptyState text="هنوز کلیدی ساخته نشده است." detail="با فرم بالا اولین کلید محدود به محصول را بسازید."/>
               ) : (
                 <table>
                   <thead>
@@ -430,7 +426,7 @@ export function DeveloperPortal({
         )}
         {tab === "clients" && (
           <section className="dp-panel">
-            <h2>Clientهای OAuth</h2>
+            <div className="panel-heading"><div><h2>Clientهای OAuth</h2><p>مدیریت اتصال امن برنامه‌ها با هویت یکپارچه</p></div><ShieldCheck size={23} aria-hidden="true"/></div>
             {org && (
               <form
                 className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6"

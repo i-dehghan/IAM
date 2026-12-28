@@ -12,6 +12,7 @@ import {
   machinePolicy,
   decryptClientSecret,
 } from "./client-policy.js";
+import { INBOX_CLIENT, inboxEnabled } from "../sandbox-inbox/policy.js";
 import { LoginUiPolicy } from "./login-ui.js";
 import {
   tenantInteractionPolicy,
@@ -50,6 +51,7 @@ export class OidcService {
       },
       find: async (id: string) => {
         if (model === "Client") {
+          if (id === INBOX_CLIENT) return undefined;
           const a = await activeClient(db, id);
           if (!a) return undefined;
           const machine = a.auth_type === "machine";
@@ -139,6 +141,14 @@ export class OidcService {
           redirect_uris: [config.origin + "/developer/callback"],
           post_logout_redirect_uris: [config.origin + "/developer"],
         },
+        ...(inboxEnabled() ? [{
+          ...consoleClient,
+          client_id: INBOX_CLIENT,
+          client_name: "Imbria Sandbox SMS Inbox",
+          redirect_uris: [config.origin + "/sandbox-inbox/callback"],
+          post_logout_redirect_uris: [config.origin + "/sandbox-inbox"],
+          grant_types: ["authorization_code"],
+        }] : []),
       ],
       jwks: s.jwks as any,
       cookies: {
