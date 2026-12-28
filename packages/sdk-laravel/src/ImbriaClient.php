@@ -48,7 +48,9 @@ class ImbriaClient
         if (!is_array($p) || ($p['issuer']??null)!==$this->issuer || ($p['application']??null)!==$this->clientId ||
             ($p['subject']??null)!==$subject || ($p['organizationId']??null)!==$organizationId ||
             !is_int($p['tokenExpiresAt']??null) || $p['tokenExpiresAt']<=time() ||
-            !is_array($p['roles']??null) || !is_array($p['permissions']??null))
+            !is_array($p['roles']??null) || !is_array($p['permissions']??null) ||
+            !in_array($p['authorizationMode']??null, ['centralized','identity_only'], true) ||
+            ($p['authorizationMode']==='identity_only' && (count($p['roles'])>0 || count($p['permissions'])>0)))
             throw new RuntimeException('IAM product context mismatch');
         return $p;
     }

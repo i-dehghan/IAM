@@ -22,6 +22,16 @@ export class DeveloperController {
   @Get("organizations") orgs(@Req() r: ApiRequest) {
     return this.service.organizations(r.principal);
   }
+  @Get("organizations/:org/authorization-mode")
+  authorizationMode(@Req() r: ApiRequest, @Param("org") org: string) {
+    return this.service.authorizationMode(r.principal, parse(uuid, org));
+  }
+  @Post("organizations/:org/authorization-mode")
+  changeAuthorizationMode(@Req() r: ApiRequest, @Param("org") org: string, @Body() b: unknown) {
+    const mode = z.enum(["centralized", "identity_only"]);
+    const x = parse(z.object({ mode, expectedMode: mode }).strict(), b);
+    return this.service.setAuthorizationMode(r.principal, parse(uuid, org), x.mode, x.expectedMode);
+  }
   @Get("organizations/:org/applications") apps(
     @Req() r: ApiRequest,
     @Param("org") org: string,

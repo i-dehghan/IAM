@@ -1,0 +1,14 @@
+.product-plan-panel fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.product-plan-panel .product-plan-toggle {
+  display: flex; flex-direction: row; align-items: center; gap: .65rem;
+  padding: .6rem 0; align-self: end; min-height: 44px;
+}
+.product-plan-panel .product-plan-toggle input[type=checkbox] {
+  width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0;
+  accent-color: #45d7cf; flex: 0 0 20px;
+}
+.product-plan-panel .product-plan-module {
+  display: inline-flex; border-radius: 999px;
+  padding: 5px 10px; font-size: .82rem; line-height: 1.5;
+  color: #b6f0e9; background: #174b48; overflow-wrap: anywhere;
+}

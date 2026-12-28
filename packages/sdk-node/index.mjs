@@ -83,9 +83,11 @@ export class ImbriaClient {
       profile.organizationId !== organizationId ||
       !Number.isSafeInteger(profile.tokenExpiresAt) ||
       profile.tokenExpiresAt <= Math.floor(Date.now() / 1000) ||
+      !["centralized", "identity_only"].includes(profile.authorizationMode) ||
       !Array.isArray(profile.roles) ||
       !Array.isArray(profile.permissions) ||
-      !profile.permissions.every((p) => typeof p === "string")
+      !profile.permissions.every((p) => typeof p === "string") ||
+      (profile.authorizationMode === "identity_only" && (profile.roles.length > 0 || profile.permissions.length > 0))
     )
       throw Error("IAM product context mismatch");
     return profile;

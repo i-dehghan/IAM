@@ -14,6 +14,8 @@ export const config = {
   origin: process.env.PUBLIC_ORIGIN ?? "http://localhost:8080",
   production: process.env.NODE_ENV === "production",
   sandboxTls,
+  dataPlane: process.env.IMBRIA_DATA_PLANE ?? "shared",
+  instanceId: process.env.IMBRIA_INSTANCE_ID,
   secureTransport: process.env.NODE_ENV === "production" || sandboxTls,
   databaseUrl: process.env.DATABASE_URL,
   dataDir: resolve(root, ".data"),
@@ -43,6 +45,19 @@ if (sandboxTls) {
     !["127.0.0.1", "::1"].includes(process.env.IMBRIA_BIND_HOST ?? "127.0.0.1")
   )
     throw new Error("TLS Sandbox requires isolated PostgreSQL, HTTPS, explicit secrets, loopback bind and synthetic inboxes only");
+}
+if (!["shared", "private"].includes(config.dataPlane))
+  throw new Error("Invalid Imbria data plane");
+if (config.dataPlane === "private") {
+  if (
+    !config.secureTransport ||
+    !config.databaseUrl ||
+    !["postgres:", "postgresql:"].includes(new URL(config.databaseUrl).protocol) ||
+    !process.env.IAM_SECRETS_FILE ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(config.instanceId ?? "")
+  ) throw new Error("Private data plane requires HTTPS, dedicated PostgreSQL, explicit keys and stable instance UUID");
+} else if (config.instanceId) {
+  throw new Error("Instance UUID requires private data plane");
 }
 if (
   config.production &&

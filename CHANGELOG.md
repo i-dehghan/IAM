@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.0 — modular customer offering and data sovereignty
+
+- Organization administrators choose centralized product ACL or identity-only SSO; explicit authorizationMode with fail-closed central checks, independent service scopes, SDK validation and audit.
+- Private data plane with dedicated PostgreSQL, separate keys/issuer, immutable instance binding and fail-closed database misconfiguration guard. Two actual independent HTTPS instances and cross-issuer isolation tested.
+- Business-owned product plans with application/tenant-scoped versioned modules, exact prices, currencies, billing interval, active state, audit history and member-scoped active catalog API. Separate from Imbria quotas and from payment/subscription activation.
+- Added Persian portal UI, API/OpenAPI documentation, cross-tenant/concurrency tests, native PostgreSQL and browser acceptance. Generic external IdP federation and CorePlatform Billing assignment remain separate future integrations.
+
 ## 0.17.0 — isolated HTTPS Sandbox pilot
 
 - Explicit TLS Sandbox mode: PostgreSQL and separate secrets, HTTPS-only cookies, HSTS, canonical issuer/loopback ingress and no live delivery configuration. Production still rejects sandbox inboxes.

@@ -391,3 +391,52 @@ Independent repository; no production deployment or real SMS sent.
   product, independent penetration/capacity/HA/restore acceptance and 1.0
   remain. See docs/ops/SANDBOX_PILOT_FA.md. No live SMS/email, production
   deployment, destructive migration or provider purchase.
+
+
+## 0.18.0 — configurable authority, private data planes and product catalogs
+
+- Prior 0.17.0 original TLS CI hit an isolated-test fixture issue: fresh key
+  attempted to decrypt an earlier suite's synthetic inbox in the shared CI DB.
+  No application security relaxation; separate disposable DB wrapper fixed it.
+  Exact correction 63a4192, all six hosted jobs green (52252927898).
+- Existing tenant ACL default centralized preserved; tenant administrator
+  selects centralized or identity_only via a compare-and-set API and Persian
+  Developer Portal. Identity only keeps login and membership enforcement
+  but emits no product user roles/permissions, central check always denies.
+  Current DB policy applies to existing tokens, explicit reactivation restores
+  stored rules. Machine scopes, API key and control-plane privileges remain
+  separate. Node/PHP/.NET SDKs require the explicit mode and reject nonempty
+  identity-only grants. Additive organization column, no deletion.
+- Private instance data plane requires HTTPS, dedicated PostgreSQL, separate
+  file secrets and stable UUID. New database binding under migration advisory
+  lock prevents accidental startup with a shared/other instance or issuer
+  and prevents adoption of previously installed unbound database. No
+  destructive migration. Actual two independent HTTPS processes, PostgreSQL
+  databases/users, keys, same subject/tenant/application IDs and distinct
+  issuer, cross-database connection rejection, signed ID-token issuer/key
+  validation, wrong-instance bearer denial, repeat setup and wrong-mode/ID/
+  issuer rejection; no private users in other or shared directory. Current
+  implementation supports customer-owned installation; general customer IdP
+  federation (minimal pseudonymous identity) is a future integration, not
+  a claim of no central metadata for cloud SSO.
+- Tenant-owned ERP product plan catalogs, immutable price/module revisions,
+  application-scoped admin CRUD and active status, exact integer prices
+  IRR/USD/EUR, monthly/yearly/one-time billing, 100-plan/100-revision caps,
+  audited atomic operations, optimistic revision conflict. Composite
+  organization/application FK, product token read of current active catalog
+  only; forged/cross-tenant and delegated mode tested. Separate from Imbria
+  subscription quotas, no automatic ACL or plan activation, real payments
+  or subscription ledger. CorePlatform Billing/entitlements integration
+  remains next independent work.
+- Local exact React/Nest production build, PGlite 3/3 tests and native
+  PostgreSQL 17.12 3/3 tests passed. 38-table backup/restore exact digests,
+  plain and HTTPS two-replica SSO/300 protected requests/recovery/ACL,
+  real protected inbox OTP over HTTPS, and independent private installation
+  acceptance passed. Real full Chromium suite passed with 390px mobile
+  mode selection, persisted switch and catalog creation, module editing,
+  pricing revisions, deactivation, history and product-scope switch;
+  screenshots reviewed. No real provider sends or deployed infrastructure.
+- Hosted exact-revision CI pending at push; PHP/.NET SDK compilation and
+  independent cross-framework scenarios verified only when CI completes.
+  Runbooks: docs/architecture/DATA_SOVEREIGNTY_FA.md,
+  docs/api/DEVELOPER_PORTAL_FA.md, docs/api/PRODUCT_PLANS_FA.md.

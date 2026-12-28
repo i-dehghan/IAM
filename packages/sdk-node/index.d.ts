@@ -4,6 +4,7 @@ export interface ProductContext {
   application: string;
   organizationId: string;
   tokenExpiresAt: number;
+  authorizationMode: "centralized" | "identity_only";
   name?: string;
   username?: string | null;
   email?: string;

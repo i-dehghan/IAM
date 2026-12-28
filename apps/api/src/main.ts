@@ -22,6 +22,7 @@ import { OidcService } from "./protocol/service.js";
 import { PersistenceModule } from "./platform/module.js";
 import { ProtocolModule } from "./protocol/module.js";
 import { DirectoryModule } from "./directory/module.js";
+import { ProductPlanModule } from "./product-plans/module.js";
 import { SaasModule } from "./saas/module.js";
 import { DeveloperModule } from "./developer/module.js";
 import { LifecycleModule } from "./lifecycle/module.js";
@@ -76,6 +77,7 @@ class ShellController {
     LifecycleModule,
     DeveloperModule,
     SaasModule,
+    ProductPlanModule,
   ],
   providers: [OperationsMetrics],
   controllers: [ShellController, MetricsController],

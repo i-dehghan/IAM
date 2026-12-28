@@ -57,6 +57,7 @@ jobs:
       - run: node scripts/backup-restore-ci.mjs
       - run: node scripts/replica-acceptance.mjs
       - run: bash scripts/sandbox-tls-ci.sh
+      - run: bash scripts/private-data-plane-ci.sh
   container:
     runs-on: ubuntu-latest
     env:

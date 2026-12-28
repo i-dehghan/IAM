@@ -225,7 +225,7 @@ export class DirectoryService {
       throw new ForbiddenException("Application user token required");
     const [context] = await this.db.query(
       `WITH target AS (
-        SELECT a.id,a.organization_id,i.name,i.username,i.email,i.email_verified_at,i.mobile
+        SELECT a.id,a.organization_id,o.authorization_mode,i.name,i.username,i.email,i.email_verified_at,i.mobile
         FROM applications a JOIN memberships m ON m.organization_id=a.organization_id AND m.identity_id=$1
         JOIN organizations o ON o.id=a.organization_id JOIN identities i ON i.id=m.identity_id
         WHERE a.id=$2 AND a.enabled AND o.enabled AND m.enabled AND i.enabled
@@ -250,8 +250,8 @@ export class DirectoryService {
         )
       )
       SELECT target.*,
-        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name,id) FROM assigned_roles),'[]'::jsonb) AS roles,
-        COALESCE((SELECT jsonb_agg(code ORDER BY code) FROM effective),'[]'::jsonb) AS permissions
+        CASE WHEN target.authorization_mode='centralized' THEN COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name,id) FROM assigned_roles),'[]'::jsonb) ELSE '[]'::jsonb END AS roles,
+        CASE WHEN target.authorization_mode='centralized' THEN COALESCE((SELECT jsonb_agg(code ORDER BY code) FROM effective),'[]'::jsonb) ELSE '[]'::jsonb END AS permissions
       FROM target`,
       [p.id, p.client],
     );
@@ -264,6 +264,7 @@ export class DirectoryService {
       subject: p.id,
       application: p.client,
       organizationId: context.organization_id,
+      authorizationMode: context.authorization_mode as "centralized" | "identity_only",
       roles: context.roles as { id: string; name: string }[],
       permissions: context.permissions as string[],
     };
@@ -275,6 +276,7 @@ export class DirectoryService {
       subject: p.id,
       application: p.client,
       organizationId: context.organization_id,
+      authorizationMode: context.authorization_mode as "centralized" | "identity_only",
       tokenExpiresAt: p.expiresAt,
       roles: context.roles as { id: string; name: string }[],
       permissions: context.permissions as string[],
@@ -691,7 +693,7 @@ export class ManagementController {
       b,
     );
     const p = await this.directory.permissions(r.principal);
-    return { ...p, allowed: p.permissions.includes(permission) };
+    return { ...p, allowed: p.authorizationMode === "centralized" && p.permissions.includes(permission) };
   }
   @Get("sandbox/messages")
   async sandbox(@Req() r: ApiRequest) {

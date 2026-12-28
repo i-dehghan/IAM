@@ -54,7 +54,10 @@
                       "type": "string"
                     },
                     "username": {
-                      "type": ["string", "null"]
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "email": {
                       "type": "string",
@@ -64,7 +67,10 @@
                       "type": "boolean"
                     },
                     "mobile": {
-                      "type": ["string", "null"]
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "mobileVerified": {
                       "type": "boolean",
@@ -74,7 +80,10 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "required": ["id", "name"],
+                        "required": [
+                          "id",
+                          "name"
+                        ],
                         "properties": {
                           "id": {
                             "type": "string",
@@ -91,6 +100,14 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "authorizationMode": {
+                      "type": "string",
+                      "enum": [
+                        "centralized",
+                        "identity_only"
+                      ],
+                      "description": "When identity_only, Imbria grants no product-user permissions; roles and permissions are empty. Product must enforce its own policy."
                     }
                   },
                   "required": [
@@ -100,7 +117,8 @@
                     "organizationId",
                     "tokenExpiresAt",
                     "roles",
-                    "permissions"
+                    "permissions",
+                    "authorizationMode"
                   ]
                 }
               }
@@ -141,7 +159,10 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "required": ["id", "name"],
+                        "required": [
+                          "id",
+                          "name"
+                        ],
                         "properties": {
                           "id": {
                             "type": "string",
@@ -158,6 +179,14 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "authorizationMode": {
+                      "type": "string",
+                      "enum": [
+                        "centralized",
+                        "identity_only"
+                      ],
+                      "description": "When identity_only, Imbria grants no product-user permissions; roles and permissions are empty. Product must enforce its own policy."
                     }
                   },
                   "required": [
@@ -165,7 +194,8 @@
                     "application",
                     "organizationId",
                     "roles",
-                    "permissions"
+                    "permissions",
+                    "authorizationMode"
                   ]
                 }
               }
@@ -176,6 +206,102 @@
           },
           "403": {
             "description": "Application or organization context not authorized"
+          }
+        }
+      }
+    },
+    "/api/v1/product-plans": {
+      "get": {
+        "summary": "Current active product commercial catalog",
+        "description": "Requires application user access token with openid and active tenant/application membership. The product and organization come from the token. This is not an entitlement or subscription decision.",
+        "responses": {
+          "200": {
+            "description": "Latest active commercial plan snapshots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "code",
+                      "application_id",
+                      "version",
+                      "name",
+                      "currency",
+                      "price_minor",
+                      "billing_interval",
+                      "modules",
+                      "enabled"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "code": {
+                        "type": "string"
+                      },
+                      "application_id": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "integer"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "currency": {
+                        "enum": [
+                          "IRR",
+                          "USD",
+                          "EUR"
+                        ]
+                      },
+                      "price_minor": {
+                        "type": "string",
+                        "pattern": "^[0-9]+$"
+                      },
+                      "billing_interval": {
+                        "enum": [
+                          "one_time",
+                          "monthly",
+                          "yearly"
+                        ]
+                      },
+                      "modules": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "code",
+                            "name"
+                          ],
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "enabled": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or inactive token"
+          },
+          "403": {
+            "description": "Not an application user or no active membership"
           }
         }
       }

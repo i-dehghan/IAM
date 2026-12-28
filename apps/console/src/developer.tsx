@@ -13,6 +13,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import "./developer.css";
+import { ProductPlans } from "./product-plans";
 import { PRODUCT_NAME } from "./brand";
 type Row = Record<string, any>;
 const fa = (v: number) => v.toLocaleString("fa-IR");
@@ -148,6 +149,7 @@ export function DeveloperPortal({
           [
             ["keys", "کلیدهای API", KeyRound],
             ["clients", "OAuth Clients", ShieldCheck],
+            ["product-plans", "پلن‌های تجاری", Building2],
             ["organization", "تنظیمات سازمان", Building2],
             ["docs", "مستندات اتصال", ExternalLink],
           ] as const
@@ -522,8 +524,9 @@ export function DeveloperPortal({
             </div>
           </section>
         )}
+        {tab === "product-plans" && org && (<ProductPlans key={org} user={user} org={org} apps={apps.map(a=>({id:a.id,name:a.name,enabled:a.enabled,auth_type:a.auth_type}))} />)}
         {tab === "organization" && org && (
-          <OrganizationSettings key={org} user={user} org={org} />
+          <><AuthorizationModeSettings key={"mode:" + org} user={user} org={org} /><OrganizationSettings key={org} user={user} org={org} /></>
         )}
         {tab === "docs" && (
           <section className="dp-panel">
@@ -597,6 +600,54 @@ export function DeveloperPortal({
       </Dialog.Root>
     </div>
   );
+}
+
+function AuthorizationModeSettings({ user, org }: { user: User; org: string }) {
+  const [mode, setMode] = useState<"centralized" | "identity_only">();
+  const [selected, setSelected] = useState<"centralized" | "identity_only">("centralized");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const endpoint = "/api/v1/developer/organizations/" + org + "/authorization-mode";
+  const request = async (body?: Row) => {
+    const r = await fetch(endpoint, {
+      method: body ? "POST" : "GET",
+      headers: { Authorization: "Bearer " + user.access_token, ...(body ? {"Content-Type": "application/json"} : {}) },
+      ...(body ? {body: JSON.stringify(body)} : {}),
+    });
+    if (!r.ok) throw Error("تنظیمات دسترسی دریافت یا ثبت نشد. صفحه را بازخوانی کنید.");
+    return r.json();
+  };
+  useEffect(() => {
+    let active = true;
+    request().then(x => { if (active) { setMode(x.mode); setSelected(x.mode); } })
+      .catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [org]);
+  return <section className="dp-panel">
+    <h2>مدل مدیریت دسترسی کاربران</h2>
+    <p>در حالت فقط هویت و SSO، نقش‌ها و مجوزهای محصول باید در سامانه خودتان بررسی شوند.
+      Imbria هیچ مجوز کاربری محصولی صادر نمی‌کند. عضویت سازمان و مجوزهای سرویس و مدیریت بدون تغییر بررسی می‌شوند.</p>
+    {error && <p role="alert">{error}</p>}
+    {mode && <form className="form-grid" onSubmit={async e => {
+      e.preventDefault();
+      if (busy || selected === mode) return;
+      setBusy(true); setError("");
+      try {
+        const result = await request({mode:selected,expectedMode:mode});
+        setMode(result.mode); setSelected(result.mode);
+      } catch(e) { setError((e as Error).message); }
+      finally { setBusy(false); }
+    }}>
+      <label>نوع مدیریت دسترسی
+        <select value={selected} disabled={busy} onChange={e => setSelected(e.target.value as "centralized" | "identity_only")}>
+          <option value="centralized">هویت و SSO + ACL مرکزی</option>
+          <option value="identity_only">فقط هویت و SSO (ACL محصول داخلی)</option>
+        </select>
+      </label>
+      <p>تغییر برای همه محصولات همین سازمان فوری است. با انتخاب مجدد ACL مرکزی، نقش‌ها و مجوزهای ذخیره‌شده دوباره اعمال می‌شوند.</p>
+      <button disabled={busy || selected === mode}>ذخیره مدل دسترسی</button>
+    </form>}
+  </section>;
 }
 
 function OrganizationSettings({ user, org }: { user: User; org: string }) {

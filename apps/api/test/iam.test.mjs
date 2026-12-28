@@ -628,6 +628,45 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     );
     assert.equal(devControl.status, 403);
     const devRoot = "/api/v1/developer/organizations/" + org;
+    // Business-owned commercial catalog, separate from IAM subscription quota.
+    const planRoot=devRoot+"/applications/client-a/product-plans";
+    const snapshot={name:"ERP Basic",currency:"IRR",priceMinor:1500000,billingInterval:"monthly",
+      modules:[{code:"accounting",name:"Accounting"},{code:"warehouse",name:"Warehouse"}],enabled:true};
+    const [createPlan,createdPlan]=await developerBrowser.json(planRoot,{...snapshot,code:"erp-basic"},devToken);
+    assert.equal(createPlan.status,201);
+    assert.equal(createdPlan.price_minor,"1500000");
+    assert.equal(createdPlan.version,1);
+    const catalogA = await allBrowser.json("/api/v1/product-plans",undefined,all.tokens.access_token);
+    assert.equal(catalogA[0].status,200);
+    assert.deepEqual(catalogA[1].map(x=>[x.code,x.version,x.price_minor]),[["erp-basic",1,"1500000"]]);
+    const catalogB=await minimalBrowser.json("/api/v1/product-plans",undefined,minimal.tokens.access_token);
+    assert.equal(catalogB[0].status,200);assert.deepEqual(catalogB[1],[]);
+    const catalogC = await realmBrowser.json("/api/v1/product-plans?organizationId="+org+"&application=client-a",undefined,realmC.tokens.access_token);
+    assert.equal(catalogC[0].status,200);assert.deepEqual(catalogC[1],[]);
+    assert.equal((await developerBrowser.json("/api/v1/product-plans",undefined,devToken))[0].status,403);
+    assert.equal((await developerBrowser.json("/api/v1/product-plans",undefined,administrator.tokens.access_token))[0].status,403);
+    assert.equal((await developerBrowser.json(planRoot,{...snapshot,code:"erp-basic"},devToken))[0].status,409);
+    for(const invalid of [{priceMinor:-1},{priceMinor:1.5},{priceMinor:Number.MAX_SAFE_INTEGER+1},{currency:"IRT"},{modules:[snapshot.modules[0],snapshot.modules[0]]},{organizationId:org2}]){
+      assert.equal((await developerBrowser.json(planRoot,{...snapshot,...invalid,code:"bad-plan"},devToken))[0].status,400);
+    }
+    const [revisePlan,revision]=await developerBrowser.json(planRoot+"/"+createdPlan.id+"/revisions",{...snapshot,expectedVersion:1,priceMinor:1800000,enabled:false},devToken);
+    assert.equal(revisePlan.status,201);assert.equal(revision.version,2);assert.equal(revision.enabled,false);
+    assert.deepEqual((await allBrowser.json("/api/v1/product-plans",undefined,all.tokens.access_token))[1],[]);
+    assert.equal((await developerBrowser.json(planRoot+"/"+createdPlan.id+"/revisions",{...snapshot,expectedVersion:1},devToken))[0].status,409);
+    const [histResponse,history]=await developerBrowser.json(planRoot+"/"+createdPlan.id+"/history",undefined,devToken);
+    assert.equal(histResponse.status,200);assert.deepEqual(history.map(v=>[v.version,v.price_minor,v.enabled]),[[2,"1800000",false],[1,"1500000",true]]);
+    const [otherProductPlan,otherProductList]=await developerBrowser.json(devRoot+"/applications/client-b/product-plans",undefined,devToken);
+    assert.equal(otherProductPlan.status,200);assert.deepEqual(otherProductList,[]);
+    assert.equal((await developerBrowser.json(devRoot+"/applications/client-b/product-plans/"+createdPlan.id+"/history",undefined,devToken))[0].status,404);
+    assert.equal((await developerBrowser.json(devRoot+"/applications/client-c/product-plans",undefined,devToken))[0].status,404);
+    assert.equal((await developerBrowser.json("/api/v1/developer/organizations/"+org2+"/applications/client-c/product-plans",undefined,devToken))[0].status,403);
+    assert.equal((await developerBrowser.json(planRoot,undefined,administrator.tokens.access_token))[0].status,403);
+    const concurrent=await Promise.all([
+      developerBrowser.json(planRoot+"/"+createdPlan.id+"/revisions",{...snapshot,expectedVersion:2,priceMinor:1900000},devToken),
+      developerBrowser.json(planRoot+"/"+createdPlan.id+"/revisions",{...snapshot,expectedVersion:2,priceMinor:1950000},devToken)
+    ]);
+    assert.deepEqual(concurrent.map(([res])=>res.status).sort(),[201,409]);
+
     const [keyResult, key] = await developerBrowser.json(
       devRoot + "/api-keys",
       {
@@ -660,6 +699,36 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     const keyAllowed = await apiKeyCheck(key.key, "client-a", "orders.read");
     assert.equal(keyAllowed.status, 201);
     assert.equal((await keyAllowed.json()).allowed, true);
+    // Authority is tenant-scoped and live for previously-issued user tokens.
+    const modePath = devRoot + "/authorization-mode";
+    const originalMode = await developerBrowser.json(modePath, undefined, devToken);
+    assert.deepEqual(originalMode[1], {mode:"centralized"});
+    assert.equal((await developerBrowser.json("/api/v1/developer/organizations/" + org2 + "/authorization-mode", {mode:"identity_only",expectedMode:"centralized"},devToken))[0].status,403);
+    assert.equal((await browser.json(modePath,{mode:"identity_only",expectedMode:"centralized"},all.tokens.access_token))[0].status,403);
+    assert.equal((await developerBrowser.json(modePath,{mode:"invalid",expectedMode:"centralized"},devToken))[0].status,400);
+    const changed = await developerBrowser.json(modePath,{mode:"identity_only",expectedMode:"centralized"},devToken);
+    assert.equal(changed[0].status,201);
+    assert.equal((await developerBrowser.json(modePath,{mode:"centralized",expectedMode:"centralized"},devToken))[0].status,409);
+    const identityOnlyProfile = await productSdk.productContext(all.tokens.access_token, {subject:member,organizationId:org});
+    assert.equal(identityOnlyProfile.authorizationMode,"identity_only");
+    assert.equal(identityOnlyProfile.username,"member");
+    assert.deepEqual(identityOnlyProfile.roles,[]);
+    assert.deepEqual(identityOnlyProfile.permissions,[]);
+    const identityCatalog=await allBrowser.json("/api/v1/product-plans",undefined,all.tokens.access_token);
+    assert.equal(identityCatalog[0].status,200);
+    assert.equal(identityCatalog[1][0].version,3);
+    const check = await allBrowser.json("/api/v1/access/check",{permission:"orders.read"},all.tokens.access_token);
+    assert.equal(check[0].status,201);
+    assert.equal(check[1].allowed,false);
+    assert.equal(check[1].authorizationMode,"identity_only");
+    const [, otherMode] = await realmBrowser.json("/api/v1/profile",undefined,realmC.tokens.access_token);
+    assert.equal(otherMode.authorizationMode,"centralized");
+    // Machine resource permissions still require their separately approved key scopes.
+    assert.equal((await (await apiKeyCheck(key.key,"client-a","orders.read")).json()).allowed,true);
+    assert.equal((await developerBrowser.json(modePath,{mode:"centralized",expectedMode:"identity_only"},devToken))[0].status,201);
+    const restoredProfile = await productSdk.productContext(all.tokens.access_token,{subject:member,organizationId:org});
+    assert.equal(restoredProfile.authorizationMode,"centralized");
+    assert.deepEqual(restoredProfile.permissions,["orders.read"]);
     const keyDenied = await apiKeyCheck(key.key, "client-a", "orders.write");
     assert.equal((await keyDenied.json()).allowed, false);
     assert.equal(
@@ -671,7 +740,7 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
       undefined,
       devToken,
     );
-    assert.equal(usedKeys[0].use_count, "1");
+    assert.equal(usedKeys[0].use_count, "2");
     const [rotateKey, replacementKey] = await developerBrowser.json(
       devRoot + "/api-keys/" + key.id + "/rotate",
       { days: 30 },

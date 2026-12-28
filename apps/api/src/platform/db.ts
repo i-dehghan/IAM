@@ -16,6 +16,7 @@ INSERT INTO saas_plans(id,name,max_members,max_apps,max_keys,max_checks) VALUES(
 ALTER TABLE organizations ADD COLUMN IF NOT EXISTS plan_id text REFERENCES saas_plans(id);
 ALTER TABLE organizations ADD COLUMN IF NOT EXISTS brand_name text;
 ALTER TABLE organizations ADD COLUMN IF NOT EXISTS brand_color text;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS authorization_mode text NOT NULL DEFAULT 'centralized' CHECK (authorization_mode IN ('centralized','identity_only'));
 CREATE TABLE IF NOT EXISTS saas_usage (organization_id uuid REFERENCES organizations(id),month date NOT NULL,checks bigint NOT NULL DEFAULT 0,PRIMARY KEY(organization_id,month));
 CREATE TABLE IF NOT EXISTS organization_domains (hostname text PRIMARY KEY,organization_id uuid NOT NULL REFERENCES organizations(id),challenge_digest text NOT NULL,expires_at timestamptz NOT NULL,verified_at timestamptz,created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS identities (id uuid PRIMARY KEY, email text UNIQUE NOT NULL, mobile text UNIQUE, name text NOT NULL, password_hash text NOT NULL, enabled boolean NOT NULL DEFAULT true, platform_admin boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
@@ -34,6 +35,10 @@ ALTER TABLE applications ADD COLUMN IF NOT EXISTS client_secret_ciphertext text;
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS machine_target_id text REFERENCES applications(id);
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS machine_scopes jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS secret_rotated_at timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS applications_org_id_idx ON applications(organization_id,id);
+CREATE TABLE IF NOT EXISTS product_plans (id uuid PRIMARY KEY, organization_id uuid NOT NULL REFERENCES organizations(id), application_id text NOT NULL, code text NOT NULL, latest_version integer NOT NULL CHECK(latest_version>0), UNIQUE(application_id,code), FOREIGN KEY(organization_id,application_id) REFERENCES applications(organization_id,id));
+CREATE TABLE IF NOT EXISTS product_plan_versions (plan_id uuid NOT NULL REFERENCES product_plans(id),version integer NOT NULL CHECK(version>0),name text NOT NULL,currency text NOT NULL CHECK(currency IN ('IRR','USD','EUR')),price_minor bigint NOT NULL CHECK(price_minor>=0 AND price_minor<=9007199254740991),billing_interval text NOT NULL CHECK(billing_interval IN ('one_time','monthly','yearly')),modules jsonb NOT NULL,enabled boolean NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(plan_id,version));
+CREATE INDEX IF NOT EXISTS product_plans_scope_idx ON product_plans(organization_id,application_id);
 CREATE TABLE IF NOT EXISTS roles (id uuid PRIMARY KEY, application_id text REFERENCES applications(id), name text NOT NULL, UNIQUE(application_id,name), UNIQUE(id,application_id));
 CREATE TABLE IF NOT EXISTS permissions (application_id text REFERENCES applications(id), code text NOT NULL, PRIMARY KEY(application_id,code));
 CREATE TABLE IF NOT EXISTS role_permissions (role_id uuid, application_id text, code text, PRIMARY KEY(role_id,code), FOREIGN KEY(role_id,application_id) REFERENCES roles(id,application_id), FOREIGN KEY(application_id,code) REFERENCES permissions(application_id,code));
@@ -104,6 +109,35 @@ export class Database implements Sql, OnModuleDestroy {
       try {
         await c.query("BEGIN");
         await c.query("SELECT pg_advisory_xact_lock(190728311)");
+        // Bind a fresh private installation to its stable instance and issuer
+        // inside the existing migration lock. A shared runtime cannot adopt
+        // that database, and a private runtime cannot adopt an existing
+        // unbound directory. This is a misconfiguration guard, not a way to
+        // control a database administrator.
+        await c.query(`CREATE TABLE IF NOT EXISTS imbria_deployment_binding (
+          singleton boolean PRIMARY KEY CHECK(singleton),
+          instance_id uuid NOT NULL,
+          issuer text NOT NULL
+        )`);
+        const { rows: [binding] } = await c.query(
+          "SELECT instance_id::text, issuer FROM imbria_deployment_binding WHERE singleton=true"
+        );
+        if (binding) {
+          if (config.dataPlane !== "private" ||
+              binding.instance_id !== config.instanceId ||
+              binding.issuer !== config.origin + "/oidc")
+            throw new Error("Database belongs to a different Imbria deployment");
+        } else if (config.dataPlane === "private") {
+          const { rows: [existing] } = await c.query(
+            "SELECT to_regclass('identities') IS NOT NULL AS installed"
+          );
+          if (existing.installed)
+            throw new Error("Private Imbria requires a new or explicitly restored bound database");
+          await c.query(
+            "INSERT INTO imbria_deployment_binding(singleton,instance_id,issuer) VALUES(true,$1,$2)",
+            [config.instanceId, config.origin + "/oidc"]
+          );
+        }
         await c.query(migration);
         await c.query("COMMIT");
       } catch (e) {

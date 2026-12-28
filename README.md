@@ -4,9 +4,11 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.17.0 – isolated TLS Sandbox pilot, tenant-bound SSO and independent product integrations. Not approved for production.**
+**0.18.0 – configurable user-authorization authority, private data planes and tenant-owned commercial product catalogs. Not approved for production.**
 
 [Sandbox HTTPS pilot runbook (FA)](docs/ops/SANDBOX_PILOT_FA.md).
+
+[Private customer data plane and sovereignty (FA)](docs/architecture/DATA_SOVEREIGNTY_FA.md) · [Business product plans and catalog API (FA)](docs/api/PRODUCT_PLANS_FA.md) · [Optional centralized ACL (FA)](docs/api/DEVELOPER_PORTAL_FA.md#انتخاب-مدل-مدیریت-دسترسی-acl-اختیاری).
 
 SSO only within the same tenant (organizationId); different tenant requires fresh authentication. Even same-tenant clients must obtain their own tokens.
 

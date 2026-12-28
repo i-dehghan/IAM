@@ -4,6 +4,7 @@ import {
   BadRequestException,
   UnauthorizedException,
   NotFoundException,
+  ConflictException,
 } from "@nestjs/common";
 import { randomBytes, randomUUID, createHmac } from "node:crypto";
 import { assertCapacity, consumeQuota } from "../saas/quota.js";
@@ -42,6 +43,32 @@ export class DeveloperService {
       "SELECT o.id,o.name,o.slug FROM organizations o JOIN memberships m ON m.organization_id=o.id WHERE m.identity_id=$1 AND m.enabled AND m.org_admin AND o.enabled ORDER BY o.name",
       [p.id],
     );
+  }
+  async authorizationMode(p: Principal, org: string) {
+    await this.authorize(p, org);
+    const [row] = await this.db.query(
+      "SELECT authorization_mode AS mode FROM organizations WHERE id=$1",
+      [org],
+    );
+    return row;
+  }
+  async setAuthorizationMode(
+    p: Principal, org: string,
+    mode: "centralized" | "identity_only",
+    expectedMode: "centralized" | "identity_only",
+  ) {
+    return this.db.tx(async (q) => {
+      await this.authorize(p, org, q);
+      // An optimistic compare-and-set avoids silently overwriting another admin.
+      const [row] = await q.query(
+        "UPDATE organizations o SET authorization_mode=$2 WHERE o.id=$1 AND o.authorization_mode=$3 AND o.enabled AND EXISTS (SELECT 1 FROM memberships m JOIN identities i ON i.id=m.identity_id WHERE m.organization_id=o.id AND m.identity_id=$4 AND m.enabled AND m.org_admin AND i.enabled) RETURNING authorization_mode AS mode",
+        [org, mode, expectedMode, p.id],
+      );
+      if (!row) throw new ConflictException("Authorization mode or access changed; reload settings");
+      if (mode !== expectedMode)
+        await audit(q, "organization.authorization_mode_changed", p.id, org, mode);
+      return row;
+    });
   }
   async apps(p: Principal, org: string) {
     await this.authorize(p, org);

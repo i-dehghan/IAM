@@ -32,3 +32,14 @@ test("shared TLS Sandbox cannot accidentally activate live delivery or expose th
   assert.notEqual(check({...production, OTP_MODE:"sandbox"}).status,0);
   assert.notEqual(check({...production, EMAIL_MODE:"sandbox"}).status,0);
 });
+
+test("private data plane cannot silently fall back to shared or local storage", () => {
+  const instance = "892b3340-e196-4e31-b943-435e6c6d9d3e";
+  const privateEnv={...base,IMBRIA_DATA_PLANE:"private",IMBRIA_INSTANCE_ID:instance};
+  assert.equal(check(privateEnv).status,0);
+  for(const invalid of [
+    {IMBRIA_INSTANCE_ID:""},{IMBRIA_INSTANCE_ID:"invalid"},
+    {IMBRIA_DATA_PLANE:"shared"},{IMBRIA_DATA_PLANE:"typo"},
+    {IMBRIA_SANDBOX_TLS:"0"},{DATABASE_URL:""},{IAM_SECRETS_FILE:""},
+  ]) assert.notEqual(check({...privateEnv,...invalid}).status,0);
+});

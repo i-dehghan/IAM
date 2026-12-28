@@ -52,7 +52,9 @@ public class ImbriaClient(HttpClient http, string issuer, string clientId, strin
         if (p.GetProperty("issuer").GetString()!=_issuer || p.GetProperty("application").GetString()!=clientId ||
             p.GetProperty("subject").GetString()!=subject || p.GetProperty("organizationId").GetString()!=organizationId ||
             p.GetProperty("tokenExpiresAt").GetInt64()<=DateTimeOffset.UtcNow.ToUnixTimeSeconds() ||
-            p.GetProperty("roles").ValueKind!=JsonValueKind.Array || p.GetProperty("permissions").ValueKind!=JsonValueKind.Array)
+            p.GetProperty("roles").ValueKind!=JsonValueKind.Array || p.GetProperty("permissions").ValueKind!=JsonValueKind.Array ||
+            !p.TryGetProperty("authorizationMode", out var mode) || mode.GetString() is not ("centralized" or "identity_only") ||
+            (mode.GetString()=="identity_only" && (p.GetProperty("roles").GetArrayLength()>0 || p.GetProperty("permissions").GetArrayLength()>0)))
             throw new InvalidOperationException("IAM product context mismatch");
         return p;
     }
