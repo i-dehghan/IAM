@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.0 — zero-charge Billing fulfillment
+
+- Operator-pinned product/account and plan version binding; reserved platform-managed OAuth worker identity, seller credential rotation blocked.
+- Transactional receiver, idempotent receipt, immutable periods, overlap/replay checks and live ACL intersection. Independent Billing retains invoices and quota; paid or Production fulfillment remains disabled.
+- Responsive binding management and separate commercial policy, additive schema, isolated real cross-repository acceptance and independent recipient-side package install CI.
+
 ## 0.20.0 — independently deliverable microservices and professional UI
 
 - Independent NestJS Audit and Notification services, separate PostgreSQL stores and credentials, internal versioned contracts, durable core-side audit relay and SMS dispatch idempotency; same-database legacy workers remain supported.

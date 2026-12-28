@@ -490,7 +490,7 @@ export function DeveloperPortal({
                       <td>{a.id}</td>
                       <td>{a.auth_type}</td>
                       <td>
-                        {a.auth_type !== "public" && (
+                        {a.platform_managed ? <span className="dp-muted">مدیریت پلتفرم</span> : a.auth_type !== "public" && (
                           <button
                             className="dp-secondary small"
                             onClick={() => {

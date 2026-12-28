@@ -329,7 +329,7 @@ export class ManagementController {
     const org = this.oid(v);
     await this.directory.admin(r.principal, org);
     return this.db.query(
-      "SELECT id,organization_id,name,redirect_uris,logout_uris,enabled,created_at,login_ui_origin,auth_type,machine_target_id,machine_scopes,secret_rotated_at FROM applications WHERE organization_id=$1 ORDER BY name",
+      "SELECT id,organization_id,name,redirect_uris,logout_uris,enabled,created_at,login_ui_origin,auth_type,machine_target_id,machine_scopes,secret_rotated_at,platform_managed FROM applications WHERE organization_id=$1 ORDER BY name",
       [org],
     );
   }
@@ -423,6 +423,12 @@ export class ManagementController {
           "Machine target must be an enabled confidential application",
         );
       const scopes = [...new Set(x.scopes)];
+      const protectedMachine = scopes.includes("entitlement.fulfill");
+      if(protectedMachine){
+        if(scopes.length!==1)throw new BadRequestException("Billing machine must have only entitlement.fulfill scope");
+        const [operator]=await q.query("SELECT id FROM identities WHERE id=$1 AND enabled AND platform_admin FOR SHARE",[r.principal.id]);
+        if(!operator||r.principal.client!=="imbria-console")throw new ForbiddenException("Billing machine credentials require the platform operator");
+      }
       const valid = await q.query(
         "SELECT code FROM permissions WHERE application_id=$1 AND code=ANY($2::text[])",
         [x.targetId, scopes],
@@ -430,7 +436,7 @@ export class ManagementController {
       if (valid.length !== scopes.length)
         throw new BadRequestException("Unknown target permission");
       await q.query(
-        "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext,machine_target_id,machine_scopes,secret_rotated_at) VALUES($1,$2,$3,'[]','[]','machine',$4,$5,$6,now())",
+        "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext,machine_target_id,machine_scopes,secret_rotated_at,platform_managed) VALUES($1,$2,$3,'[]','[]','machine',$4,$5,$6,now(),$7)",
         [
           x.id,
           org,
@@ -438,6 +444,7 @@ export class ManagementController {
           credential.ciphertext,
           x.targetId,
           JSON.stringify(scopes),
+          protectedMachine,
         ],
       );
       await audit(q, "machine.created", r.principal.id, org, x.id);
@@ -459,6 +466,10 @@ export class ManagementController {
     const credential = createClientSecret(app);
     await this.db.tx(async (q) => {
       const target = await this.directory.app(org, app, q);
+      if(target.platform_managed){
+        const [operator]=await q.query("SELECT id FROM identities WHERE id=$1 AND enabled AND platform_admin FOR SHARE",[r.principal.id]);
+        if(!operator||r.principal.client!=="imbria-console")throw new ForbiddenException("Platform-managed machine credential");
+      }
       if (target.auth_type === "public" || !target.enabled)
         throw new BadRequestException("No confidential secret to rotate");
       await q.query(

@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, Req, UseGuards } from "@nestjs/comm
 import { z } from "zod";
 import { TokenGuard, type ApiRequest } from "../directory/management.js";
 import { parse, uuid, slug } from "../platform/validation.js";
+import { billingBindingInput } from "./billing-contract.js";
 import { EntitlementsAdmin } from "./service.js";
 
 const moduleCode=z.string().regex(/^[a-z][a-z0-9._-]{0,62}$/);
@@ -26,6 +27,14 @@ export class EntitlementAdminController {
   @Post("organizations/:org/applications/:app/policy")
   configure(@Req() r:ApiRequest,@Param("org") org:string,@Param("app") app:string,@Body() b:unknown){
     return this.admin.configure(r.principal,parse(uuid,org),parse(slug,app),parse(policy,b));
+  }
+  @Post("organizations/:org/applications/:app/billing-bindings")
+  bindBilling(@Req() r:ApiRequest,@Param("org") org:string,@Param("app") app:string,@Body() b:unknown){
+    return this.admin.bindBilling(r.principal,parse(uuid,org),parse(slug,app),parse(billingBindingInput,b));
+  }
+  @Post("organizations/:org/applications/:app/billing-bindings/:id/disable")
+  disableBilling(@Req() r:ApiRequest,@Param("org") org:string,@Param("app") app:string,@Param("id") id:string){
+    return this.admin.disableBilling(r.principal,parse(uuid,org),parse(slug,app),parse(uuid,id));
   }
   @Post("organizations/:org/applications/:app/subscriptions")
   grant(@Req() r:ApiRequest,@Param("org") org:string,@Param("app") app:string,@Body() b:unknown){

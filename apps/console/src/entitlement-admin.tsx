@@ -4,7 +4,8 @@ type App={id:string;name:string;enabled:boolean;auth_type?:string};
 type Mapping={permission:string;module:string};
 type Offer={id:string;code:string;application_id:string;organization_name:string;application_name:string;name:string;version:number;modules:{code:string;name:string}[];price_minor:string;currency:string;billing_interval:string};
 type Subscription={id:string;plan_id:string;plan_version:number;name:string;starts_at:string;ends_at:string;status:"active"|"scheduled"|"expired"|"revoked";contract_reference:string;modules:{code:string;name:string}[]};
-type Details={policy:null|{catalog_application_id:string;version:number;permission_modules:Mapping[]};permissions:{code:string}[];subscriptions:Subscription[]};
+type BillingBinding={id:string;billing_organization_id:string;billing_resource:string;billing_client_id:string;billing_plan_id:string;customer_ref:string;plan_id:string;plan_version:number;currency:string;period_days:number;disabled_at:string|null;fulfilled_count:number};
+type Details={billingBindings:BillingBinding[];policy:null|{catalog_application_id:string;version:number;permission_modules:Mapping[]};permissions:{code:string}[];subscriptions:Subscription[]};
 const label={active:"فعال",scheduled:"آینده",expired:"منقضی",revoked:"لغو شده"};
 const date=(v:string)=>new Date(v).toLocaleString("fa-IR");
 const localDate=(d:Date)=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
@@ -104,6 +105,7 @@ function PolicyEditor({token,org,target}:{token:string;org:string;target:string}
         <label>مرجع قرارداد<input value={reference} onChange={e=>setReference(e.target.value)} required minLength={3} maxLength={120}/></label>
         <button disabled={busy||!validOffer}>ثبت مجوز قراردادی</button>
       </form>
+      <BillingBindings key={target} root={root} org={org} target={target} offers={signedOffers.filter(o=>o.price_minor==="0")} bindings={data.billingBindings??[]} busy={busy} mutate={mutate}/>
       <h3>اشتراک‌های سازمان</h3>
       {data.subscriptions.length===0&&<p>هنوز اشتراکی برای این محصول وجود ندارد.</p>}
       <div className="entitlement-subscriptions">{data.subscriptions.map(s=><article key={s.id}>
@@ -116,4 +118,31 @@ function PolicyEditor({token,org,target}:{token:string;org:string;target:string}
       </article>)}</div>
     </>}
   </div>;
+}
+
+function BillingBindings({root,org,target,offers,bindings,busy,mutate}:{root:string;org:string;target:string;offers:Offer[];bindings:BillingBinding[];busy:boolean;mutate:(url:string,body:unknown,message:string)=>Promise<void>}){
+  const [seller,setSeller]=useState(""),[resource,setResource]=useState(""),[client,setClient]=useState(""),[billingPlan,setBillingPlan]=useState(""),[plan,setPlan]=useState(""),[days,setDays]=useState("30"),[confirm,setConfirm]=useState("");
+  const chosen=offers.find(x=>x.id===plan);
+  function bind(e:FormEvent){e.preventDefault();if(!chosen)return;void mutate(root+"/billing-bindings",{billingOrganizationId:seller,billingResource:resource,billingClientId:client,billingPlanId:billingPlan,planId:chosen.id,planVersion:chosen.version,periodDays:Number(days)},"نگاشت نسخه سرویس Billing ثبت شد.");}
+  return <section className="entitlement-body" aria-label="اتصال Billing">
+    <h3><Layers size={18}/> اتصال Billing و اشتراک خودکار</h3>
+    <p className="entitlement-note">فقط پلن بدون هزینه در محیط توسعه و Sandbox فعال می‌شود. حساب صورتحساب مستقل هر محصول:</p>
+    <p dir="ltr"><bdi>buyer:{org}:{target}</bdi></p>
+    <form className="form-grid" onSubmit={bind}>
+      <label>شناسه سازمان فروشنده<input dir="ltr" value={seller} onChange={e=>setSeller(e.target.value)} required pattern={"[0-9a-fA-F\\-]{36}"}/></label>
+      <label>شناسه منبع Billing<input dir="ltr" value={resource} onChange={e=>setResource(e.target.value)} required pattern={"[a-z][a-z0-9\\-]{2,62}"}/></label>
+      <label>شناسه سرویس ماشین<input dir="ltr" value={client} onChange={e=>setClient(e.target.value)} required pattern={"[a-z][a-z0-9\\-]{2,62}"}/></label>
+      <label>شناسه نسخه پلن Billing<input dir="ltr" value={billingPlan} onChange={e=>setBillingPlan(e.target.value)} required pattern={"[0-9a-fA-F\\-]{36}"}/></label>
+      <label>پلن رایگان Imbria<select value={plan} onChange={e=>setPlan(e.target.value)} required><option value="">انتخاب پلن</option>{offers.map(o=><option key={o.id} value={o.id}>{o.name} · نسخه {o.version} · {o.currency}</option>)}</select></label>
+      <label>دوره قرارداد (روز)<input type="number" min="1" max="366" step="1" value={days} onChange={e=>setDays(e.target.value)} required/></label>
+      <button disabled={busy||!chosen}>ثبت اتصال Billing</button>
+    </form>
+    {!bindings.length&&<p>هنوز اتصال خودکار برای این محصول ثبت نشده است.</p>}
+    <div className="entitlement-subscriptions">{bindings.map(b=><article key={b.id}>
+      <div className="entitlement-status"><strong><bdi>{b.billing_resource}</bdi> · نسخه {b.plan_version}</strong><span>{b.disabled_at?"غیرفعال":"فعال"}</span></div>
+      <p><bdi>{b.billing_client_id}</bdi> · {b.period_days} روز · {b.currency}</p><p><bdi>{b.billing_plan_id}</bdi></p>
+      <p>قراردادهای ثبت‌شده: {b.fulfilled_count.toLocaleString("fa-IR")}</p>
+      {!b.disabled_at&&(confirm===b.id?<div className="entitlement-actions"><span>ثبت قراردادهای جدید متوقف شود؟ قراردادهای فعلی باقی می‌مانند.</span><button disabled={busy} onClick={()=>{void mutate(root+"/billing-bindings/"+b.id+"/disable",{},"اتصال Billing غیرفعال شد.");setConfirm("");}}>تأیید غیرفعال‌سازی</button><button className="secondary" onClick={()=>setConfirm("")}>انصراف</button></div>:<button className="secondary small" disabled={busy} onClick={()=>setConfirm(b.id)}>غیرفعال‌سازی اتصال</button>)}
+    </article>)}</div>
+  </section>;
 }

@@ -35,6 +35,8 @@ ALTER TABLE applications ADD COLUMN IF NOT EXISTS client_secret_ciphertext text;
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS machine_target_id text REFERENCES applications(id);
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS machine_scopes jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS secret_rotated_at timestamptz;
+-- Dedicated trusted cross-service machines are provisioned only by the platform operator.
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS platform_managed boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS applications_org_id_idx ON applications(organization_id,id);
 CREATE TABLE IF NOT EXISTS product_plans (id uuid PRIMARY KEY, organization_id uuid NOT NULL REFERENCES organizations(id), application_id text NOT NULL, code text NOT NULL, latest_version integer NOT NULL CHECK(latest_version>0), UNIQUE(application_id,code), FOREIGN KEY(organization_id,application_id) REFERENCES applications(organization_id,id));
 CREATE TABLE IF NOT EXISTS product_plan_versions (plan_id uuid NOT NULL REFERENCES product_plans(id),version integer NOT NULL CHECK(version>0),name text NOT NULL,currency text NOT NULL CHECK(currency IN ('IRR','USD','EUR')),price_minor bigint NOT NULL CHECK(price_minor>=0 AND price_minor<=9007199254740991),billing_interval text NOT NULL CHECK(billing_interval IN ('one_time','monthly','yearly')),modules jsonb NOT NULL,enabled boolean NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(plan_id,version));
@@ -57,6 +59,29 @@ CREATE TABLE IF NOT EXISTS business_plan_subscriptions (
   FOREIGN KEY(plan_id,plan_version) REFERENCES product_plan_versions(plan_id,version)
 );
 CREATE INDEX IF NOT EXISTS business_plan_subscriptions_scope_idx ON business_plan_subscriptions(organization_id,application_id,starts_at,ends_at) WHERE revoked_at IS NULL;
+-- A versioned, operator-authorized zero-charge Billing integration. No financial ledger in IAM.
+CREATE TABLE IF NOT EXISTS billing_entitlement_bindings (
+  id uuid PRIMARY KEY, organization_id uuid NOT NULL, application_id text NOT NULL REFERENCES application_plan_policies(application_id),
+  billing_organization_id uuid NOT NULL, billing_resource text NOT NULL, billing_client_id text NOT NULL,
+  billing_plan_id uuid NOT NULL, customer_ref text NOT NULL, catalog_application_id text NOT NULL,
+  plan_id uuid NOT NULL, plan_version integer NOT NULL, currency text NOT NULL CHECK(currency IN ('IRR','USD','EUR')),
+  period_days integer NOT NULL CHECK(period_days BETWEEN 1 AND 366),
+  created_by uuid NOT NULL REFERENCES identities(id), created_at timestamptz NOT NULL DEFAULT now(), disabled_at timestamptz,
+  FOREIGN KEY(organization_id,application_id) REFERENCES applications(organization_id,id),
+  FOREIGN KEY(billing_organization_id,billing_resource) REFERENCES applications(organization_id,id),
+  FOREIGN KEY(billing_organization_id,billing_client_id) REFERENCES applications(organization_id,id),
+  FOREIGN KEY(plan_id,catalog_application_id) REFERENCES product_plans(id,application_id),
+  FOREIGN KEY(plan_id,plan_version) REFERENCES product_plan_versions(plan_id,version),
+  UNIQUE(billing_organization_id,billing_resource,billing_client_id,billing_plan_id,customer_ref)
+);
+CREATE INDEX IF NOT EXISTS billing_entitlement_bindings_buyer_idx ON billing_entitlement_bindings(organization_id,application_id);
+CREATE TABLE IF NOT EXISTS billing_entitlement_receipts (
+  billing_organization_id uuid NOT NULL REFERENCES organizations(id), billing_subscription_id uuid NOT NULL,
+  binding_id uuid NOT NULL REFERENCES billing_entitlement_bindings(id), request_digest text NOT NULL,
+  entitlement_id uuid NOT NULL UNIQUE REFERENCES business_plan_subscriptions(id), created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(billing_organization_id,billing_subscription_id)
+);
+
 
 CREATE TABLE IF NOT EXISTS roles (id uuid PRIMARY KEY, application_id text REFERENCES applications(id), name text NOT NULL, UNIQUE(application_id,name), UNIQUE(id,application_id));
 CREATE TABLE IF NOT EXISTS permissions (application_id text REFERENCES applications(id), code text NOT NULL, PRIMARY KEY(application_id,code));

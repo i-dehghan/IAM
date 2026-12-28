@@ -73,7 +73,7 @@ export class DeveloperService {
   async apps(p: Principal, org: string) {
     await this.authorize(p, org);
     return this.db.query(
-      "SELECT id,name,auth_type,redirect_uris,enabled,machine_target_id,machine_scopes,secret_rotated_at FROM applications WHERE organization_id=$1 ORDER BY name",
+      "SELECT id,name,auth_type,redirect_uris,enabled,machine_target_id,machine_scopes,secret_rotated_at,platform_managed FROM applications WHERE organization_id=$1 ORDER BY name",
       [org],
     );
   }
@@ -285,7 +285,7 @@ export class DeveloperService {
     await this.db.tx(async (q) => {
       await this.authorize(p, org, q);
       const [r] = await q.query(
-        "UPDATE applications SET client_secret_ciphertext=$3,secret_rotated_at=now() WHERE id=$1 AND organization_id=$2 AND auth_type IN ('confidential','machine') AND enabled RETURNING id",
+        "UPDATE applications SET client_secret_ciphertext=$3,secret_rotated_at=now() WHERE id=$1 AND organization_id=$2 AND auth_type IN ('confidential','machine') AND enabled AND NOT platform_managed RETURNING id",
         [id, org, cred.ciphertext],
       );
       if (!r) throw new NotFoundException();

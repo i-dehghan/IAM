@@ -359,7 +359,19 @@ try {
   await portalPage.getByLabel("نام ماژول 1").fill("حسابداری");
   await portalPage.getByRole("button",{name:"ثبت نسخه پلن"}).click();
   await portalPage.getByText("پلن ویژه قرارداد · نسخه 1",{exact:true}).waitFor();
+  await portalPage.getByLabel("کد پلن").fill("erp-license-free");
+  await portalPage.getByLabel("نام پلن").fill("پلن رایگان Billing");
+  await portalPage.getByLabel("قیمت (واحد خرد)").fill("0");
+  await portalPage.getByLabel("کد ماژول 1").fill("accounting");
+  await portalPage.getByLabel("نام ماژول 1").fill("حسابداری");
+  await portalPage.getByRole("button",{name:"ثبت نسخه پلن"}).click();
+  await portalPage.getByText("پلن رایگان Billing · نسخه 1",{exact:true}).waitFor();
   await portalPage.close();
+  const {createClientSecret}=await import("../apps/api/dist/protocol/client-policy.js");
+  const billingResource="browser-billing-resource",billingClient="browser-billing-job",billingPlanId=randomUUID();
+  await db.query(`INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext) VALUES($1,$2,$1,'[]','[]','confidential',$3)`,[billingResource,org,createClientSecret(billingResource).ciphertext]);
+  await db.query("INSERT INTO permissions(application_id,code) VALUES($1,'entitlement.fulfill')",[billingResource]);
+  await db.query(`INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext,machine_target_id,machine_scopes,platform_managed) VALUES($1,$2,$1,'[]','[]','machine',$3,$4,'["entitlement.fulfill"]',true)`,[billingClient,org,createClientSecret(billingClient).ciphertext,billingResource]);
   // Platform operator assigns a vendor plan to an independent subscriber.
   await page.getByLabel("سازمان فعال").selectOption(otherOrg);
   await page.locator(".workspace-body[aria-busy=false]").waitFor();
@@ -379,6 +391,18 @@ try {
   await page.getByRole("button",{name:"لغو قرارداد",exact:true}).click();
   await page.getByRole("button",{name:"تأیید لغو",exact:true}).click();
   await page.getByText("لغو شده",{exact:true}).waitFor();
+  await page.getByLabel("شناسه سازمان فروشنده").fill(org);
+  await page.getByLabel("شناسه منبع Billing").fill(billingResource);
+  await page.getByLabel("شناسه سرویس ماشین").fill(billingClient);
+  await page.getByLabel("شناسه نسخه پلن Billing").fill(billingPlanId);
+  await page.getByLabel("پلن رایگان Imbria").selectOption({label:"پلن رایگان Billing · نسخه 1 · IRR"});
+  await page.getByRole("button",{name:"ثبت اتصال Billing",exact:true}).click();
+  await page.getByText("نگاشت نسخه سرویس Billing ثبت شد.",{exact:true}).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
+  await page.screenshot({path:join(out,"billing-binding-mobile.png"),fullPage:true});
+  await page.getByRole("button",{name:"غیرفعال‌سازی اتصال",exact:true}).click();
+  await page.getByRole("button",{name:"تأیید غیرفعال‌سازی",exact:true}).click();
+  await page.getByText("اتصال Billing غیرفعال شد.",{exact:true}).waitFor();
   await page.setViewportSize({width:1440,height:940});
   await page.getByLabel("سازمان فعال").selectOption(org);
   await page.locator(".workspace-body[aria-busy=false]").waitFor();

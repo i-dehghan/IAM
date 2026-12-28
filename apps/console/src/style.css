@@ -638,3 +638,6 @@ td {
 .entitlement-subscriptions p {margin:0;overflow-wrap:anywhere;}
 .entitlement-actions {display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;}
 .entitlement-error {color:#b91c1c;} .entitlement-notice {color:#087d76;}
+/* Billing operator controls follow the same card/form language as contracts. */
+.entitlement-body[aria-label="اتصال Billing"] {border:1px solid var(--border,#d9e3eb);border-radius:.85rem;padding:1rem;min-width:0;}
+.entitlement-body[aria-label="اتصال Billing"] p,.entitlement-body[aria-label="اتصال Billing"] bdi {overflow-wrap:anywhere;}

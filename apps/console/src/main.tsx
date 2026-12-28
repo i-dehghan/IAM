@@ -1633,7 +1633,7 @@ function Console({ user }: { user: User }) {
                 "enabled",
               ]}
               action={(a) =>
-                a.auth_type !== "public" && (
+                a.platform_managed && !me?.platformAdmin ? <span>مدیریت پلتفرم</span> : a.auth_type !== "public" && (
                   <button
                     className="secondary small"
                     onClick={() => {

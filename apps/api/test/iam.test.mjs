@@ -830,6 +830,89 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     assert.equal((await subSdk.productContext(subToken,{subject:member,organizationId:subscriberOrg})).planEntitlements.status,"inactive");
     assert.equal((await allBrowser.json("/api/v1/profile",undefined,all.tokens.access_token))[1].planEntitlements.status,"not_required");
     assert.equal((await operator("",undefined))[1].subscriptions.length,2);
+    // Real OAuth client credentials, explicit operator binding and a zero-charge
+    // delivery. Billing keeps the financial record; IAM grants only the mapped contract.
+    const [freeRes,freePlan]=await developerBrowser.json(planRoot,{...basicSnapshot,priceMinor:0,code:"erp-free"},devToken);
+    assert.equal(freeRes.status,201);
+    const billingResource="billing-fulfillment-resource",billingClient="billing-fulfillment-job",otherClient="billing-unbound-job";
+    const {createClientSecret}=await import("../dist/protocol/client-policy.js");
+    const resourceSecret=createClientSecret(billingResource);
+    await db.query(`INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext)
+      VALUES($1,$2,'Billing resource','[]','[]','confidential',$3)`,[billingResource,org,resourceSecret.ciphertext]);
+    await db.query("INSERT INTO permissions(application_id,code) VALUES($1,'entitlement.fulfill')",[billingResource]);
+    const secrets=new Map();
+    for(const id of [billingClient,otherClient]){
+      const credential=createClientSecret(id);secrets.set(id,credential.secret);
+      await db.query(`INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext,machine_target_id,machine_scopes,platform_managed)
+        VALUES($1,$2,$1,'[]','[]','machine',$3,$4,'["entitlement.fulfill"]',true)`,[id,org,credential.ciphertext,billingResource]);
+    }
+    async function billingToken(id){
+      const response=await fetch(config.origin+"/oidc/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",authorization:"Basic "+Buffer.from(id+":"+secrets.get(id)).toString("base64")},body:new URLSearchParams({grant_type:"client_credentials",resource:"urn:imbria:api:"+billingResource,scope:"entitlement.fulfill"})});
+      const token=await response.json();assert.equal(response.status,200,JSON.stringify(token));return token.access_token;
+    }
+    const machineEndpoint="/api/v1/organizations/"+org+"/machine-clients";
+    const machineBody={id:"billing-protected-test",name:"Billing protected",targetId:billingResource,scopes:["entitlement.fulfill"]};
+    assert.equal((await consoleBrowser.json(machineEndpoint,machineBody,management.tokens.access_token))[0].status,403);
+    const [trustedResponse,trusted]=await adminBrowser.json(machineEndpoint,machineBody,operatorToken);
+    assert.equal(trustedResponse.status,201);assert.ok(trusted.clientSecret);
+    assert.equal((await db.query("SELECT platform_managed FROM applications WHERE id=$1",[trusted.id]))[0].platform_managed,true);
+    const rotatePath="/api/v1/organizations/"+org+"/applications/"+billingClient+"/rotate-secret";
+    assert.equal((await consoleBrowser.json(rotatePath,{},management.tokens.access_token))[0].status,403);
+    assert.equal((await developerBrowser.json(devRoot+"/applications/"+billingClient+"/rotate-secret",{},devToken))[0].status,404);
+    const billingPlanId=randomUUID();
+    const bind={billingOrganizationId:org,billingResource,billingClientId:billingClient,billingPlanId,planId:freePlan.id,planVersion:1,periodDays:1};
+    assert.equal((await operator("/billing-bindings",bind,devToken))[0].status,403);
+    assert.equal((await operator("/billing-bindings",{...bind,billingOrganizationId:org2}))[0].status,409);
+    await db.query("UPDATE applications SET platform_managed=false WHERE id=$1",[otherClient]);
+    assert.equal((await operator("/billing-bindings",{...bind,billingClientId:otherClient}))[0].status,409);
+    await db.query("UPDATE applications SET platform_managed=true WHERE id=$1",[otherClient]);
+    assert.equal((await operator("/billing-bindings",{...bind,planId:narrow.id,planVersion:1}))[0].status,409);
+    assert.equal((await operator("/billing-bindings",{...bind,planId:createdPlan.id,planVersion:3}))[0].status,409); // active but paid
+    const [bindingResponse,binding]=await operator("/billing-bindings",bind);assert.equal(bindingResponse.status,201);
+    assert.equal((await operator("/billing-bindings",bind))[0].status,409);
+    const bt=await billingToken(billingClient),unbound=await billingToken(otherClient);
+    const post=(payload,token=bt,resource=billingResource)=>fetch(config.origin+"/api/v1/billing-fulfillment",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-imbria-resource":resource},body:JSON.stringify(payload)});
+    const period=86400000;
+    const freeEvent={subscriptionId:randomUUID(),billingPlanId,customerRef:`buyer:${subscriberOrg}:${subscriberApp}`,startsAt:iso(-60000),endsAt:iso(period-60000),amount:"0",currency:"IRR"};
+    assert.equal((await post(freeEvent,subToken)).status,401);
+    assert.equal((await post(freeEvent,bt,"wrong-resource")).status,403);
+    assert.equal((await post(freeEvent,unbound)).status,404);
+    assert.equal((await post({...freeEvent,customerRef:`buyer:${org}:client-a`})).status,404);
+    assert.equal((await post({...freeEvent,billingPlanId:randomUUID()})).status,404);
+    assert.equal((await post({...freeEvent,amount:"1"})).status,400);
+    assert.equal((await post({...freeEvent,paymentVerified:true})).status,400);
+    assert.equal((await post({...freeEvent,currency:"USD"})).status,409);
+    assert.equal((await post({...freeEvent,endsAt:iso(period*2)})).status,409);
+    const historical={...freeEvent,subscriptionId:randomUUID(),startsAt:iso(-period*5),endsAt:iso(-period*4)};
+    assert.equal((await post(historical)).status,201);
+    assert.equal((await subProfile())[1].planEntitlements.status,"inactive");
+    const concurrent=await Promise.all([post(freeEvent),post(freeEvent)]);
+    assert.deepEqual(concurrent.map(r=>r.status),[201,201]);
+    const results=await Promise.all(concurrent.map(r=>r.json()));assert.equal(results[0].id,results[1].id);
+    assert.equal((await post({...freeEvent,subscriptionId:randomUUID()})).status,409);
+    assert.equal((await post({...freeEvent,startsAt:iso(-50000),endsAt:iso(period-50000)})).status,409);
+    assert.equal((await decide("accounting.read"))[1].allowed,true);
+    assert.equal((await decide("warehouse.read"))[1].allowed,false);
+    assert.equal((await decide("accounting.read",subOtherToken))[1].allowed,false);
+    const renewal={...freeEvent,subscriptionId:randomUUID(),startsAt:freeEvent.endsAt,endsAt:iso(2*period-60000)};
+    assert.equal((await post(renewal)).status,201);
+    assert.equal((await operator("/subscriptions/"+results[0].id+"/revoke",{}))[0].status,201);
+    assert.equal((await post(freeEvent)).status,201); // lost ACK after revoke is not a new grant
+    assert.equal((await subProfile())[1].planEntitlements.status,"inactive");
+    const revised=await developerBrowser.json(planRoot+"/"+freePlan.id+"/revisions",{...basicSnapshot,priceMinor:100,expectedVersion:1},devToken);
+    assert.equal(revised[0].status,201);
+    assert.equal((await post({...renewal,subscriptionId:randomUUID(),startsAt:renewal.endsAt,endsAt:iso(3*period-60000)})).status,409); // old mapping cannot activate a new grant
+    assert.equal((await post(renewal)).status,201); // historical ACK stays idempotent
+    assert.equal((await operator("/billing-bindings/"+binding.id+"/disable",{}))[0].status,201);
+    assert.equal((await post({...renewal,subscriptionId:randomUUID(),startsAt:renewal.endsAt,endsAt:iso(3*period-60000)})).status,409);
+    assert.equal((await post(renewal)).status,201);
+    const [detailsResponse,billingDetails]=await operator("",undefined);assert.equal(detailsResponse.status,200);
+    assert.equal(billingDetails.billingBindings[0].fulfilled_count,3);
+    assert.ok(billingDetails.billingBindings[0].disabled_at);
+    await db.query("UPDATE applications SET enabled=false WHERE id=$1",[billingClient]);
+    assert.equal((await post(renewal)).status,401);
+    console.log("Billing: live machine and product-bound contract, replay/renewal/expiry, independent ACL, paid denial passed");
+
     }
     const keyDenied = await apiKeyCheck(key.key, "client-a", "orders.write");
     assert.equal((await keyDenied.json()).allowed, false);

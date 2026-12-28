@@ -52,3 +52,11 @@ existing API-bundled console remains supported.
   The service examples and tests use synthetic data only. No live SMS,
   production deployment, or public network exposure is performed by these
   scripts.
+
+
+Recipient-side acceptance: CI extracts the Notification source archive into a
+fresh directory and runs its own `npm ci`, build and tests without the IAM
+workspace. A runtime deployment still requires its documented PostgreSQL
+credentials, isolated instance identity, mode and private transport; the API
+core plus console/inbox must use the same release. The dedicated Inbox is
+restricted to active platform administrators with enrolled MFA.

@@ -29,3 +29,19 @@ test("SDK rejects corrupt or expired entitlement contexts rather than trusting p
   await assert.rejects(get({...valid,planEntitlements:{...valid.planEntitlements,subscription:{...valid.planEntitlements.subscription,endsAt:new Date(Date.now()-1000).toISOString()}}}),/context mismatch/);
   await assert.rejects(get({...valid,planEntitlements:{...valid.planEntitlements,subscription:{...valid.planEntitlements.subscription,startsAt:new Date(Date.now()+10000).toISOString()}}}),/context mismatch/);
 });
+
+test("Billing command has no positive-price or Production path; it uses a product-bound port",async()=>{
+  const { BillingFulfillment }=await import("../dist/entitlements/application/billing-service.js");
+  const { billingCustomerRef, fulfillmentDigest, fulfillmentPeriod }=await import("../dist/entitlements/domain/billing-fulfillment.js");
+  const issuer={organizationId:"seller",clientId:"worker",resource:"billing",scopes:["entitlement.fulfill"]};
+  const input={subscriptionId:"sub",billingPlanId:"plan",customerRef:billingCustomerRef("buyer","erp"),startsAt:"2026-01-01T00:00:00.000Z",endsAt:"2026-01-31T00:00:00.000Z",amount:"0",currency:"IRR"};
+  const calls=[];const port={accept:async (...args)=>{calls.push(args);return {id:"test-contract"};}};
+  await assert.rejects(new BillingFulfillment(port,false).fulfill(issuer,input),/Forbidden/);
+  const service=new BillingFulfillment(port,true);
+  await assert.rejects(service.fulfill({...issuer,scopes:[]},input),/Forbidden/);
+  await assert.rejects(service.fulfill(issuer,{...input,amount:"100"}),/Invalid zero-charge/);
+  await assert.rejects(service.fulfill(issuer,{...input,customerRef:"buyer"}),/Invalid zero-charge/);
+  assert.deepEqual(await service.fulfill(issuer,input),{id:"test-contract"});assert.equal(calls.length,1);assert.deepEqual(calls[0].slice(2),["buyer","erp"]);
+  assert.equal(fulfillmentPeriod(input,30),true);assert.equal(fulfillmentPeriod(input,31),false);
+  assert.notEqual(fulfillmentDigest(input),fulfillmentDigest({...input,currency:"USD"}));
+});

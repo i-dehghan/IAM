@@ -29,6 +29,12 @@ jobs:
             npm run bundle:component -- "$component" component-artifacts
           done
           cd component-artifacts && sha256sum -c *.sha256
+      - name: Recipient-side independent package install
+        run: |
+          stage=$(mktemp -d)
+          tar -xzf component-artifacts/imbria-notification-*.tar.gz -C "$stage"
+          cd "$stage/imbria-notification"
+          npm ci && npm run build && npm test
       - uses: actions/upload-artifact@v4
         with:
           name: imbria-independent-components

@@ -31,7 +31,7 @@ export async function machinePolicy(db: Sql, id: string) {
     "SELECT code FROM permissions WHERE application_id=$1 AND code=ANY($2::text[]) ORDER BY code",
     [target.id, row.machine_scopes ?? []],
   );
-  const scopes = permitted.map((x) => String(x.code));
+  const scopes = permitted.map((x) => String(x.code)).filter(code=>code!=="entitlement.fulfill"||row.platform_managed===true);
   if (!scopes.length) return;
   return { row, target, scopes, audience: audience(target.id) };
 }
