@@ -4,7 +4,9 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.16.0 – tenant-bound SSO, independent NestJS/Laravel/ASP.NET Core integrations and multi-replica laboratory acceptance. Not approved for production.**
+**0.17.0 – isolated TLS Sandbox pilot, tenant-bound SSO and independent product integrations. Not approved for production.**
+
+[Sandbox HTTPS pilot runbook (FA)](docs/ops/SANDBOX_PILOT_FA.md).
 
 SSO only within the same tenant (organizationId); different tenant requires fresh authentication. Even same-tenant clients must obtain their own tokens.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0 — isolated HTTPS Sandbox pilot
+
+- Explicit TLS Sandbox mode: PostgreSQL and separate secrets, HTTPS-only cookies, HSTS, canonical issuer/loopback ingress and no live delivery configuration. Production still rejects sandbox inboxes.
+- Added restricted Nginx/systemd examples, private initial administrator configuration, operator runbook and HTTPS two-replica native PostgreSQL CI gate.
+- Actual local TLS OTP from the protected inbox, denied product access, SSO/tenant isolation, 300 concurrent profile requests, replica restart and DB connection recovery passed.
+- Actual DNS/TLS deployment, real provider credentials, first real product pilot and independent release assessment remain operator-dependent.
+
 ## 0.16.0 — replica resilience and measured acceptance
 
 - Recover idle PostgreSQL pool interruptions without an unhandled process error.

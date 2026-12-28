@@ -6,10 +6,15 @@ export const root = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../../../..",
 );
+const sandboxTls = process.env.IMBRIA_SANDBOX_TLS === "1";
+if (process.env.IMBRIA_SANDBOX_TLS && !["0", "1"].includes(process.env.IMBRIA_SANDBOX_TLS))
+  throw new Error("Invalid Sandbox TLS mode");
 export const config = {
   port: Number(process.env.PORT ?? 8080),
   origin: process.env.PUBLIC_ORIGIN ?? "http://localhost:8080",
   production: process.env.NODE_ENV === "production",
+  sandboxTls,
+  secureTransport: process.env.NODE_ENV === "production" || sandboxTls,
   databaseUrl: process.env.DATABASE_URL,
   dataDir: resolve(root, ".data"),
   otpMode: process.env.OTP_MODE ?? "disabled",
@@ -23,6 +28,22 @@ export const config = {
 };
 if (new URL(config.origin).origin !== config.origin)
   throw new Error("PUBLIC_ORIGIN must be an origin");
+if (sandboxTls) {
+  if (
+    config.production ||
+    !config.databaseUrl ||
+    !["postgres:", "postgresql:"].includes(new URL(config.databaseUrl).protocol) ||
+    !config.origin.startsWith("https://") ||
+    !process.env.IAM_SECRETS_FILE ||
+    config.otpMode !== "sandbox" ||
+    config.emailMode !== "sandbox" ||
+    config.captchaMode !== "disabled" ||
+    process.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_SECRET ||
+    process.env.KAVENEGAR_API_KEY || process.env.SMTP_PASSWORD ||
+    !["127.0.0.1", "::1"].includes(process.env.IMBRIA_BIND_HOST ?? "127.0.0.1")
+  )
+    throw new Error("TLS Sandbox requires isolated PostgreSQL, HTTPS, explicit secrets, loopback bind and synthetic inboxes only");
+}
 if (
   config.production &&
   (!config.databaseUrl ||

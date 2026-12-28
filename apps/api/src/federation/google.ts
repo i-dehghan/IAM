@@ -135,7 +135,7 @@ export class GoogleController {
     const x = await this.google.begin(uid);
     res.cookie("iam_google_state", x.state, {
       httpOnly: true,
-      secure: config.production,
+      secure: config.secureTransport,
       sameSite: "lax",
       path: "/federation/google/callback",
       maxAge: 300000,
@@ -159,7 +159,7 @@ export class GoogleController {
     const uid = await this.google.verifyCallback(url, state);
     res.cookie("iam_google_finish", state, {
       httpOnly: true,
-      secure: config.production,
+      secure: config.secureTransport,
       sameSite: "lax",
       path: "/interaction/" + uid + "/google/finish",
       maxAge: 60000,

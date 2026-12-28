@@ -109,12 +109,31 @@ export async function createApp() {
   server.disable("x-powered-by");
   server.use(app.get(OperationsMetrics).middleware());
   if (config.production) server.set("trust proxy", 1);
+  if (config.sandboxTls) {
+    // The Sandbox listener is loopback-only; the trusted local ingress must
+    // overwrite forwarded headers, never append values received from clients.
+    server.set("trust proxy", "loopback");
+    server.use((req, res, next) => {
+      if (req.path === "/health/ready" || req.path === "/health/live") return next();
+      if (
+        req.get("host") !== new URL(config.origin).host ||
+        req.get("x-forwarded-host") !== new URL(config.origin).host ||
+        req.get("x-forwarded-proto") !== "https" ||
+        !req.secure ||
+        req.get("forwarded")
+      ) {
+        res.status(400).json({ message: "Invalid Sandbox ingress" });
+        return;
+      }
+      next();
+    });
+  }
   // Apply the protocol-safe headers before the OIDC callback intercepts the
   // request; the provider still controls its protocol-specific CSP and caching.
   server.use((_req, res, next) => {
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Content-Type-Options", "nosniff");
-    if (config.production)
+    if (config.secureTransport)
       res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     next();
   });
@@ -141,7 +160,7 @@ export async function createApp() {
           frameAncestors: ["'none'"],
         },
       },
-      strictTransportSecurity: config.production,
+      strictTransportSecurity: config.secureTransport,
     }),
   );
   server.use(app.get(LoginUiPolicy).cors());
@@ -170,7 +189,8 @@ if (
   const bind =
     process.env.IMBRIA_BIND_HOST ??
     (config.production ? "0.0.0.0" : "127.0.0.1");
-  if (!["0.0.0.0", "127.0.0.1", "::1", "::"].includes(bind))
+  if (!["0.0.0.0", "127.0.0.1", "::1", "::"].includes(bind) ||
+      (config.sandboxTls && !["127.0.0.1", "::1"].includes(bind)))
     throw new Error("Invalid bind host");
   await app.listen(config.port, bind);
   console.log("IAM ready: " + config.origin);

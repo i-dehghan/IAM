@@ -365,3 +365,29 @@ Independent repository; no production deployment or real SMS sent.
   production SLA. Destination TLS, HA database, real provider credentials,
   measured capacity and independent security assessment still require
   authorized infrastructure. Hosted exact-revision CI pending at push.
+
+
+## 0.17.0 — isolated HTTPS Sandbox pilot
+
+- 0.16.0 exact commit e3a2310 confirmed all six hosted jobs green (52084636942).
+- Explicit IMBRIA_SANDBOX_TLS=1 requires dedicated PostgreSQL configuration,
+  HTTPS issuer, explicit secrets file, loopback listener and both synthetic
+  inboxes. Live provider configurations are prohibited. Secure cookies, HSTS
+  and strict canonical proxy headers apply independently of NODE_ENV;
+  production remains incompatible with sandbox OTP/email. No schema change.
+- Private bootstrap credentials required for the initial Sandbox administrator,
+  no generated password printed in this mode. Added Nginx and non-root systemd
+  examples and Persian deployment/rollback/runbook. No actual deployment.
+- Actual local Node 24 production build, complete HTTP suite plus configuration
+  tests (2/2 suites), same-/different-tenant independent NestJS tests and npm
+  production audit (zero findings) passed. Native PostgreSQL 17.12 through a
+  certificate-verified temporary HTTPS loopback proxy: spoofed host/forwarded
+  headers, direct HTTP denial, Secure cookies, actual admin-inbox OTP and
+  product-token denial, same-/different-tenant SSO, 300/300 protected profile
+  checks at concurrency 20, node restart, DB outage/recovery and live ACL
+  revocation all passed. Observed 139.2 req/s, p50 121ms, p95 268ms, not SLA.
+- Hosted CI exact revision pending at push. Actual Nginx/systemd installation,
+  target DNS/TLS/network, real provider credentials, first real consuming
+  product, independent penetration/capacity/HA/restore acceptance and 1.0
+  remain. See docs/ops/SANDBOX_PILOT_FA.md. No live SMS/email, production
+  deployment, destructive migration or provider purchase.

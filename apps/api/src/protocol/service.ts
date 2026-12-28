@@ -143,8 +143,8 @@ export class OidcService {
       jwks: s.jwks as any,
       cookies: {
         keys: s.cookies,
-        short: { httpOnly: true, sameSite: "lax", secure: config.production },
-        long: { httpOnly: true, sameSite: "lax", secure: config.production },
+        short: { httpOnly: true, sameSite: "lax", secure: config.secureTransport },
+        long: { httpOnly: true, sameSite: "lax", secure: config.secureTransport },
       },
       features: {
         devInteractions: { enabled: false },
@@ -278,7 +278,7 @@ export class OidcService {
     };
     this.provider = new Provider(config.origin + "/oidc", options);
     // Trust only a correctly configured TLS reverse proxy in production.
-    this.provider.proxy = config.production;
+    this.provider.proxy = config.secureTransport;
   }
   async principal(token: string) {
     const value = await this.provider.AccessToken.find(token);

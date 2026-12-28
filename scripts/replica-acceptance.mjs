@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash, randomBytes, randomUUID, randomInt } from "node:crypto";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer, request } from "node:http";
 import net from "node:net";
+import { checkServerIdentity } from "node:tls";
+import { createServer as createTlsServer, request as tlsRequest } from "node:https";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { performance } from "node:perf_hooks";
@@ -15,10 +17,12 @@ assert.equal(process.env.IAM_TEST_EXTERNAL_POSTGRES, "1");
 const direct = new URL(process.env.DATABASE_URL ?? "");
 assert.ok(["localhost", "127.0.0.1"].includes(direct.hostname) && direct.pathname.endsWith("_ci"));
 const tmp = mkdtempSync(join(tmpdir(), "imbria-replicas-"));
-const origin = "http://127.0.0.1:18089", replicaPorts = [18090,18091];
+const tls = process.env.IMBRIA_TEST_TLS === "1";
+const origin = (tls ? "https" : "http") + "://127.0.0.1:18089", replicaPorts = [18090,18091];
 Object.assign(process.env, {
   PUBLIC_ORIGIN:origin, NODE_ENV:"test", IAM_SECRETS_FILE:join(tmp,"secrets.json"),
-  OTP_MODE:"disabled", EMAIL_MODE:"disabled", CAPTCHA_MODE:"disabled",
+  OTP_MODE:tls?"sandbox":"disabled", EMAIL_MODE:tls?"sandbox":"disabled", CAPTCHA_MODE:"disabled",
+  IMBRIA_SANDBOX_TLS:tls?"1":"0", IMBRIA_BIND_HOST:"127.0.0.1",
 });
 delete process.env.IMBRIA_REDIS_URL;
 delete process.env.GOOGLE_CLIENT_ID;
@@ -43,18 +47,25 @@ const viaProxy=new URL(direct.href);
 viaProxy.hostname="127.0.0.1"; viaProxy.port="18092";
 const children=new Map(), active=new Set(), calls=[0,0], diagnostics=new Map();
 let turn=0;
-const proxy=createServer((req,res)=>{
+const proxyHandler=(req,res)=>{
+  if(tls && req.headers.host !== new URL(origin).host){res.writeHead(400).end();return;}
   const choices=[...active];
   if(!choices.length){res.writeHead(503).end();return;}
   const i=choices[turn++%choices.length]; calls[i]++;
+  const headers={...req.headers};
+  if(tls){
+    for(const k of Object.keys(headers))if(k==="forwarded"||k.startsWith("x-forwarded-"))delete headers[k];
+    Object.assign(headers,{"x-forwarded-host":new URL(origin).host,"x-forwarded-proto":"https","x-forwarded-for":req.socket.remoteAddress});
+  }
   const upstream=request({hostname:"127.0.0.1",port:replicaPorts[i],method:req.method,
-    path:req.url,headers:req.headers,timeout:15000},resp=>{
+    path:req.url,headers,timeout:15000},resp=>{
     res.writeHead(resp.statusCode,resp.headers); resp.pipe(res);
   });
   upstream.on("error",()=>{if(!res.headersSent)res.writeHead(503);res.end();});
   upstream.on("timeout",()=>upstream.destroy());
   req.pipe(upstream);
-});
+};
+const proxy=tls?createTlsServer({key:readFileSync(process.env.IMBRIA_TEST_TLS_KEY),cert:readFileSync(process.env.IMBRIA_TEST_TLS_CERT)},proxyHandler):createServer(proxyHandler);
 const listen=(server,port)=>new Promise((resolve,reject)=>{
   server.once("error",reject);server.listen(port,"127.0.0.1",resolve);
 });
@@ -90,6 +101,7 @@ class Browser{
     headers.cookie=[...this.cookies].map(([k,v])=>k+"="+v).join("; ");
     const response=await fetchBound(new URL(path,origin),{...options,headers});
     for(const c of response.headers.getSetCookie()){
+      if(tls)assert.match(c,/; *secure(?:;|$)/i);
       const pair=c.split(";")[0],i=pair.indexOf("=");
       if(pair.slice(i+1)==="")this.cookies.delete(pair.slice(0,i));else this.cookies.set(pair.slice(0,i),pair.slice(i+1));
     }
@@ -111,11 +123,29 @@ try {
   await db.query("INSERT INTO assignments(identity_id,role_id) VALUES($1,$2)",[subject,role]);
   await listen(dbProxy,18092);await listen(proxy,18089);
   start(0);start(1);await Promise.all([ready(0),ready(1)]);active.add(0);active.add(1);
+  if(tls){
+    const discovery=await fetchBound(origin+"/oidc/.well-known/openid-configuration",{headers:{"x-forwarded-host":"forged.example.test","x-forwarded-proto":"http","forwarded":"host=forged.example.test"}});
+    assert.equal(discovery.status,200);assert.equal((await discovery.json()).issuer,origin+"/oidc");
+    assert.ok(discovery.headers.get("strict-transport-security"));
+    assert.equal((await fetchBound("http://127.0.0.1:"+replicaPorts[0]+"/oidc/.well-known/openid-configuration")).status,400);
+    const foreignHost=await new Promise((resolve,reject)=>{
+      const req=tlsRequest(origin+"/console",{ca:readFileSync(process.env.IMBRIA_TEST_TLS_CERT),checkServerIdentity:(_,cert)=>checkServerIdentity("127.0.0.1",cert),headers:{host:"forged.example.test"}},res=>{res.resume();resolve(res.statusCode);});
+      req.on("error",reject);req.end();
+    });
+    assert.equal(foreignHost,400);
+  }
   const browser=new Browser();
-  async function login(client,silent=false){
-    const verifier=randomBytes(32).toString("base64url"), state=randomUUID(), redirect=origin+"/"+client+"/callback";
+  let adminToken;
+  const mobile="+989000"+String(randomInt(100000,1000000));
+  const adminUser="tls-admin-"+salt;
+  if(tls){
+    await db.query("UPDATE identities SET mobile=$1 WHERE id=$2",[mobile,subject]);
+    await db.query("INSERT INTO identities(id,email,username,name,password_hash,platform_admin) VALUES($1,$2,$3,'Synthetic TLS admin',$4,true)",[randomUUID(),adminUser+"@example.test",adminUser,await hashPassword(pass)]);
+  }
+  async function login(client,silent=false,actor=browser,identifier=user,useOtp=false){
+    const verifier=randomBytes(32).toString("base64url"), state=randomUUID(), redirect=origin+"/"+(client==="imbria-console"?"console":client)+"/callback";
     const auth=new URLSearchParams({client_id:client,redirect_uri:redirect,response_type:"code",scope:"openid profile",code_challenge:createHash("sha256").update(verifier).digest("base64url"),code_challenge_method:"S256",state,nonce:randomUUID(),...(silent?{prompt:"none"}:{})});
-    let r=await browser.fetch("/oidc/auth?"+auth),prompted=false;
+    let r=await actor.fetch("/oidc/auth?"+auth),prompted=false;
     for(let i=0;i<20;i++){
       const loc=r.headers.get("location");
       assert.ok(loc,"expected OIDC redirect, status "+r.status);
@@ -124,23 +154,43 @@ try {
         assert.equal(url.searchParams.get("state"),state);
         if(silent)return url.searchParams.get("error");
         assert.ok(url.searchParams.get("code"));
-        const token=await browser.fetch("/oidc/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",code:url.searchParams.get("code"),client_id:client,redirect_uri:redirect,code_verifier:verifier})});
+        const token=await actor.fetch("/oidc/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",code:url.searchParams.get("code"),client_id:client,redirect_uri:redirect,code_verifier:verifier})});
         assert.equal(token.status,200);
         return {token:(await token.json()).access_token,prompted};
       }
       if(url.pathname.startsWith("/interaction/")){
-        const detail=await browser.fetch(url.href+"/details");assert.equal(detail.status,200);
+        const detail=await actor.fetch(url.href+"/details");assert.equal(detail.status,200);
         const info=await detail.json();
         if(info.prompt==="login")prompted=true;
-        const answer=await browser.fetch(url.href+(info.prompt==="login"?"/password":"/consent"),{
+        let body=info.prompt==="login"?{identifier,password:pass}:{accept:true}, action=info.prompt==="login"?"/password":"/consent";
+        if(info.prompt==="login"&&useOtp){
+          const sent=await actor.fetch(url.href+"/otp/request",{method:"POST",headers:{"content-type":"application/json",origin},body:JSON.stringify({mobile})});
+          assert.equal(sent.status,201);assert.deepEqual(await sent.json(),{accepted:true});
+          const denied=await actor.fetch("/api/v1/sandbox/messages");
+          assert.notEqual(denied.status,200);
+          const inbox=await actor.fetch("/api/v1/sandbox/messages",{headers:{authorization:"Bearer "+adminToken}});
+          assert.equal(inbox.status,200);
+          const item=(await inbox.json()).find(x=>x.recipient===mobile);
+          assert.match(item?.code??"",/^\d{6}$/);
+          action="/otp/verify";body={code:item.code};
+        }
+        const answer=await actor.fetch(url.href+action,{
           method:"POST",headers:{"content-type":"application/json",origin},
-          body:JSON.stringify(info.prompt==="login"?{identifier:user,password:pass}:{accept:true})
+          body:JSON.stringify(body)
         });
         assert.equal(answer.status,201);
-        r=await browser.fetch((await answer.json()).redirect);
-      }else r=await browser.fetch(url.href);
+        r=await actor.fetch((await answer.json()).redirect);
+      }else r=await actor.fetch(url.href);
     }
     throw Error("OIDC redirect loop");
+  }
+  if(tls){
+    adminToken=(await login("imbria-console",false,new Browser(),adminUser)).token;
+    const otp=await login(apps[0],false,new Browser(),user,true);
+    assert.equal(otp.prompted,true);
+    const noInbox=await fetchBound(origin+"/api/v1/sandbox/messages",{headers:{authorization:"Bearer "+otp.token}});
+    assert.equal(noInbox.status,403);
+    console.log("TLS Sandbox: actual protected inbox OTP login, response redaction and product-token denial passed.");
   }
   const a=await login(apps[0]);
   assert.equal(a.prompted,true);
@@ -180,7 +230,7 @@ try {
   for(let i=0;i<4;i++){const r=await profile();assert.equal(r.status,200);assert.deepEqual((await r.json()).permissions,[]);}
   await db.query("UPDATE memberships SET enabled=false WHERE organization_id=$1 AND identity_id=$2",[org,subject]);
   for(let i=0;i<4;i++)assert.equal((await profile()).status,401);
-  console.log("Two PostgreSQL-backed replicas: cross-node OIDC/SSO, tenant separation, 300 concurrent-profile checks, node restart, DB outage/readiness/recovery and immediate central denial/revocation passed.");
+  console.log((tls?"TLS Sandbox: ":"")+"Two PostgreSQL-backed replicas: cross-node OIDC/SSO, tenant separation, 300 concurrent-profile checks, node restart, DB outage/readiness/recovery and immediate central denial/revocation passed.");
 } finally {
   await Promise.all([stop(0),stop(1)]);
   proxy.close();dbProxy.close();for(const s of sockets)s.destroy();

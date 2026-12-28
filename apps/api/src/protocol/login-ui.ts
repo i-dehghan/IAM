@@ -16,7 +16,7 @@ function canonicalOrigin(raw: string): URL | undefined {
     if (url.origin !== raw || url.username || url.password) return;
     if (url.protocol === "https:") return url;
     if (
-      !config.production &&
+      !config.secureTransport &&
       url.protocol === "http:" &&
       ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
     )

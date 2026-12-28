@@ -10,6 +10,8 @@ try {
     "SELECT id FROM identities WHERE platform_admin=true LIMIT 1",
   );
   if (!admin) {
+    if (config.sandboxTls && (!process.env.IAM_BOOTSTRAP_EMAIL || !process.env.IAM_BOOTSTRAP_PASSWORD))
+      throw new Error("TLS Sandbox requires explicit private bootstrap credentials");
     const email = process.env.IAM_BOOTSTRAP_EMAIL ?? "admin@example.test";
     const password =
       process.env.IAM_BOOTSTRAP_PASSWORD ??

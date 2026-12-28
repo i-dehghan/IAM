@@ -56,6 +56,7 @@ jobs:
       - run: npm test
       - run: node scripts/backup-restore-ci.mjs
       - run: node scripts/replica-acceptance.mjs
+      - run: bash scripts/sandbox-tls-ci.sh
   container:
     runs-on: ubuntu-latest
     env:
