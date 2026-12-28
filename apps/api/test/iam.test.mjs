@@ -859,6 +859,16 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     const rotatePath="/api/v1/organizations/"+org+"/applications/"+billingClient+"/rotate-secret";
     assert.equal((await consoleBrowser.json(rotatePath,{},management.tokens.access_token))[0].status,403);
     assert.equal((await developerBrowser.json(devRoot+"/applications/"+billingClient+"/rotate-secret",{},devToken))[0].status,404);
+    await db.query("INSERT INTO permissions(application_id,code) VALUES($1,'enterprise.deprovision')",[billingResource]);
+    const deprovisionMachine={id:"enterprise-protected-test",name:"Enterprise deprovision",targetId:billingResource,scopes:["enterprise.deprovision"]};
+    assert.equal((await consoleBrowser.json(machineEndpoint,deprovisionMachine,management.tokens.access_token))[0].status,403);
+    assert.equal((await adminBrowser.json(machineEndpoint,{...deprovisionMachine,scopes:["enterprise.deprovision","entitlement.fulfill"]},operatorToken))[0].status,400);
+    const [deprovisionCreated,deprovisionCredential]=await adminBrowser.json(machineEndpoint,deprovisionMachine,operatorToken);
+    assert.equal(deprovisionCreated.status,201);assert.ok(deprovisionCredential.clientSecret);
+    assert.equal((await db.query("SELECT platform_managed FROM applications WHERE id=$1",[deprovisionMachine.id]))[0].platform_managed,true);
+    assert.equal((await consoleBrowser.json("/api/v1/organizations/"+org+"/applications/"+deprovisionMachine.id+"/rotate-secret",{},management.tokens.access_token))[0].status,403);
+    assert.equal((await developerBrowser.json(devRoot+"/applications/"+deprovisionMachine.id+"/rotate-secret",{},devToken))[0].status,404);
+
     const billingPlanId=randomUUID();
     const bind={billingOrganizationId:org,billingResource,billingClientId:billingClient,billingPlanId,planId:freePlan.id,planVersion:1,periodDays:1};
     assert.equal((await operator("/billing-bindings",bind,devToken))[0].status,403);

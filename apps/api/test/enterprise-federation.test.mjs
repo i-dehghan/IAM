@@ -17,7 +17,7 @@ import { Client } from "pg";
 // JWKS and asymmetric JWS. No actual provider, credentials or message send.
 test(
   "enterprise OIDC federation: tenant isolation, pseudonymous provisioning and adversarial callbacks",
-  { timeout: 120000 },
+  { timeout: 300000 },
   async () => {
     const temp = mkdtempSync(join(tmpdir(), "enterprise-oidc-test-"));
     const key = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -30,8 +30,9 @@ test(
     };
     const secret = randomBytes(32).toString("base64url"),
       upstreamClient = "enterprise-ci";
-    const subject = "external-ci-" + randomUUID(),
-      localEmail = "local-" + randomUUID() + "@example.invalid";
+    const subject = "external-ci-" + randomUUID();
+    let upstreamSubject = subject;
+    const localEmail = "local-" + randomUUID() + "@example.invalid";
     let issuer,
       mode = "valid",
       beginCount = 0,
@@ -63,7 +64,11 @@ test(
           });
         if (url.pathname === "/authorize") {
           assert.equal(url.searchParams.get("scope"), "openid");
-          assert.equal(url.searchParams.get("client_id"), upstreamClient);
+          assert.ok(
+            url.searchParams
+              .get("client_id")
+              ?.startsWith(upstreamClient + "-provider-"),
+          );
           assert.equal(url.searchParams.get("response_type"), "code");
           assert.equal(url.searchParams.get("code_challenge_method"), "S256");
           assert.equal(url.searchParams.get("max_age"), "0");
@@ -88,7 +93,7 @@ test(
             .map(decodeURIComponent);
           assert.ok(
             credentials.length === 2 &&
-              credentials[0] === upstreamClient &&
+              credentials[0]?.startsWith(upstreamClient + "-provider-") &&
               credentials[1] === secret,
           );
           let body = "";
@@ -98,6 +103,7 @@ test(
           codes.delete(params.get("code"));
           if (
             !row ||
+            credentials[0] !== row.params.get("client_id") ||
             params.get("grant_type") !== "authorization_code" ||
             params.get("redirect_uri") !== row.params.get("redirect_uri") ||
             createHash("sha256")
@@ -108,8 +114,11 @@ test(
           const now = Math.floor(Date.now() / 1000);
           const payload = {
             iss: row.mode === "issuer" ? issuer + "/other" : issuer,
-            aud: row.mode === "audience" ? "wrong-client" : upstreamClient,
-            sub: subject,
+            aud:
+              row.mode === "audience"
+                ? "wrong-client"
+                : row.params.get("client_id"),
+            sub: upstreamSubject,
             nonce:
               row.mode === "nonce" ? "wrong-nonce" : row.params.get("nonce"),
             iat: now,
@@ -156,7 +165,12 @@ test(
       c = "enterprise-c-" + unique,
       d = "enterprise-d-" + unique,
       unmapped = "enterprise-u-" + unique,
-      nojit = "enterprise-n-" + unique;
+      nojit = "enterprise-n-" + unique,
+      machineA = "enterprise-machine-a-" + unique,
+      machineB = "enterprise-machine-b-" + unique,
+      resourceA = "enterprise-resource-a-" + unique,
+      resourceB = "enterprise-resource-b-" + unique,
+      unprotectedMachine = "enterprise-unprotected-" + unique;
     const provider = (
       id,
       organizationId,
@@ -176,8 +190,14 @@ test(
       authorizationEndpoint: issuer + "/authorize",
       tokenEndpoint: issuer + "/token",
       jwksUri: issuer + "/jwks",
-      clientId: upstreamClient,
+      clientId: upstreamClient + "-" + id,
       clientSecret: secret,
+      backchannelLogout: id === "provider-a" || id === "provider-b",
+      ...(id === "provider-a"
+        ? { deprovisioner: { clientId: machineA, resource: resourceA } }
+        : id === "provider-b"
+          ? { deprovisioner: { clientId: machineB, resource: resourceB } }
+          : {}),
     });
     const providers = [
       provider("provider-a", orgA, [a, b], true),
@@ -201,7 +221,7 @@ test(
           /^\/[a-zA-Z0-9_]+_ci$/.test(u.pathname),
         "isolated loopback *_ci database required",
       );
-      nativeSource=u;
+      nativeSource = u;
     }
     process.env.IAM_TEST_DB = "memory";
     process.env.IAM_ENTERPRISE_SYNTHETIC = "1";
@@ -215,18 +235,23 @@ test(
     delete process.env.IMBRIA_SANDBOX_TLS;
     delete process.env.IMBRIA_DATA_PLANE;
     delete process.env.IMBRIA_INSTANCE_ID;
-    let app, fixtureAdmin, fixtureName, fixtureCreated=false;
+    let app,
+      fixtureAdmin,
+      fixtureName,
+      fixtureCreated = false;
     try {
       // Independent fixtures and crypto keys: never interfere with parallel IAM
       // acceptance (which checks its own exact directory count), or other suites.
-      if(nativeSource){
-        fixtureName="imbria_enterprise_"+randomBytes(8).toString("hex")+"_ci";
-        fixtureAdmin=new Client({connectionString:nativeSource.href});
+      if (nativeSource) {
+        fixtureName =
+          "imbria_enterprise_" + randomBytes(8).toString("hex") + "_ci";
+        fixtureAdmin = new Client({ connectionString: nativeSource.href });
         await fixtureAdmin.connect();
-        await fixtureAdmin.query('CREATE DATABASE "'+fixtureName+'"');
-        fixtureCreated=true;
-        const target=new URL(nativeSource);target.pathname="/"+fixtureName;
-        process.env.DATABASE_URL=target.href;
+        await fixtureAdmin.query('CREATE DATABASE "' + fixtureName + '"');
+        fixtureCreated = true;
+        const target = new URL(nativeSource);
+        target.pathname = "/" + fixtureName;
+        process.env.DATABASE_URL = target.href;
       }
       const { provisionSecrets, config } =
         await import("../dist/platform/config.js");
@@ -255,6 +280,15 @@ test(
           providers: [providers[0], { ...providers[1], applicationIds: [a] }],
         }),
       );
+      assert.throws(() =>
+        parseEnterpriseDefinitions({
+          ...configuration,
+          providers: [
+            providers[0],
+            { ...providers[1], clientId: providers[0].clientId },
+          ],
+        }),
+      );
       provisionSecrets();
       const { createApp } = await import("../dist/main.js"),
         { Database } = await import("../dist/platform/db.js");
@@ -277,7 +311,7 @@ test(
         );
       }
       await db.query(
-        "INSERT INTO identities(id,email,name,password_hash) VALUES($1,$2,'Existing local CI account',$3)",
+        "INSERT INTO identities(id,email,name,password_hash,platform_admin) VALUES($1,$2,'Existing local CI account',$3,true)",
         [localUser, localEmail, passwordHash],
       );
       await db.query(
@@ -302,6 +336,71 @@ test(
           ],
         );
       }
+      const { createClientSecret } =
+        await import("../dist/protocol/client-policy.js");
+      const machineSecrets = new Map();
+      for (const [resource, org] of [
+        [resourceA, orgA],
+        [resourceB, orgB],
+      ]) {
+        const credentials = createClientSecret(resource);
+        await db.query(
+          "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext) VALUES($1,$2,$3,'[]','[]','confidential',$4)",
+          [resource, org, resource, credentials.ciphertext],
+        );
+        await db.query(
+          "INSERT INTO permissions(application_id,code) VALUES($1,'enterprise.deprovision')",
+          [resource],
+        );
+      }
+      for (const [machine, resource, org, protectedFlag] of [
+        [machineA, resourceA, orgA, true],
+        [machineB, resourceB, orgB, true],
+        [unprotectedMachine, resourceA, orgA, false],
+      ]) {
+        const credentials = createClientSecret(machine);
+        machineSecrets.set(machine, credentials.secret);
+        await db.query(
+          "INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris,auth_type,client_secret_ciphertext,machine_target_id,machine_scopes,platform_managed) VALUES($1,$2,$3,'[]','[]','machine',$4,$5,$6,$7)",
+          [
+            machine,
+            org,
+            machine,
+            credentials.ciphertext,
+            resource,
+            JSON.stringify(["enterprise.deprovision"]),
+            protectedFlag,
+          ],
+        );
+      }
+      async function machineToken(machine, resource, expected = 200) {
+        const r = await fetch(config.origin + "/oidc/token", {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            authorization:
+              "Basic " +
+              Buffer.from(machine + ":" + machineSecrets.get(machine)).toString(
+                "base64",
+              ),
+          },
+          body: new URLSearchParams({
+            grant_type: "client_credentials",
+            resource: "urn:imbria:api:" + resource,
+            scope: "enterprise.deprovision",
+          }),
+        });
+        if (expected !== 200) {
+          assert.notEqual(r.status, 200);
+          return;
+        }
+        const body = await r.json();
+        assert.equal(r.status, 200, JSON.stringify(body));
+        return body.access_token;
+      }
+      let machineTokenA = await machineToken(machineA, resourceA);
+      let machineTokenB = await machineToken(machineB, resourceB);
+      await machineToken(unprotectedMachine, resourceA, 400);
       class Browser {
         cookies = new Map();
         async request(path, options = {}) {
@@ -346,26 +445,29 @@ test(
       async function init(browser, client, { force = false } = {}) {
         const verifier = randomBytes(32).toString("base64url"),
           state = randomUUID();
-        const callback = config.origin + "/" + client + "/callback";
+        const callback =
+          config.origin +
+          (client === "imbria-console" ? "/console" : "/" + client) +
+          "/callback";
         const r = await browser.request(
           "/oidc/auth?" +
             new URLSearchParams({
               client_id: client,
               redirect_uri: callback,
               response_type: "code",
-              scope: "openid profile email",
+              scope: "openid profile email offline_access",
               code_challenge: createHash("sha256")
                 .update(verifier)
                 .digest("base64url"),
               code_challenge_method: "S256",
               state,
               nonce: randomBytes(16).toString("hex"),
-              ...(force ? { prompt: "login" } : {}),
+              prompt: force ? "login consent" : "consent",
             }),
         );
         return { browser, client, verifier, state, callback, r };
       }
-      async function complete(flow, expectLogin = true) {
+      async function complete(flow, expectLogin = true, adminMode = false) {
         let prompted = false,
           r = flow.r;
         for (let step = 0; step < 12; step++) {
@@ -422,6 +524,21 @@ test(
               .then((r) => r.json());
             if (detail.prompt === "login") {
               prompted = true;
+              if (adminMode) {
+                const passwordResponse = await flow.browser.post(
+                  prefix + "password",
+                  { identifier: localEmail, password: pass },
+                );
+                assert.equal(
+                  passwordResponse.status,
+                  201,
+                  await passwordResponse.clone().text(),
+                );
+                r = await flow.browser.request(
+                  (await passwordResponse.json()).redirect,
+                );
+                continue;
+              }
               assert.equal(detail.enterpriseOnly, true);
               assert.equal(detail.enterprise.label, "Synthetic Corporate IdP");
               const response = await flow.browser.post(
@@ -457,12 +574,22 @@ test(
       const firstProfile = await profile(first);
       assert.notEqual(firstProfile.subject, localUser);
       assert.equal(firstProfile.organizationId, orgA);
-      assert.equal(firstProfile.email,null);
-      const [storedPlaceholder]=await db.query("SELECT email FROM identities WHERE id=$1",[firstProfile.subject]);
-      assert.equal(storedPlaceholder.email,firstProfile.subject+"@enterprise.invalid");
-      const userinfo=await fetch(config.origin+"/oidc/me",{headers:{authorization:"Bearer "+first.access_token}});
-      assert.equal(userinfo.status,200);
-      const claims=await userinfo.json();assert.equal(claims.sub,firstProfile.subject);assert.equal(claims.email,undefined);
+      assert.equal(firstProfile.email, null);
+      const [storedPlaceholder] = await db.query(
+        "SELECT email FROM identities WHERE id=$1",
+        [firstProfile.subject],
+      );
+      assert.equal(
+        storedPlaceholder.email,
+        firstProfile.subject + "@enterprise.invalid",
+      );
+      const userinfo = await fetch(config.origin + "/oidc/me", {
+        headers: { authorization: "Bearer " + first.access_token },
+      });
+      assert.equal(userinfo.status, 200);
+      const claims = await userinfo.json();
+      assert.equal(claims.sub, firstProfile.subject);
+      assert.equal(claims.email, undefined);
       assert.equal(firstProfile.emailVerified, false);
       assert.equal(firstProfile.name, "Enterprise member");
       assert.equal(firstProfile.username, null);
@@ -794,12 +921,363 @@ test(
             0,
           );
           await disabledContext.close();
+          const operatorContext = await chrome.newContext({
+            viewport: { width: 390, height: 844 },
+          });
+          const operatorPage = await operatorContext.newPage();
+          await operatorPage.goto(config.origin + "/console");
+          await operatorPage
+            .getByRole("button", { name: "ورود یکپارچه" })
+            .click();
+          await operatorPage
+            .getByLabel("نام کاربری، ایمیل یا شماره موبایل")
+            .fill(localEmail);
+          await operatorPage.getByLabel("رمز عبور", { exact: true }).fill(pass);
+          await operatorPage
+            .getByRole("button", { name: "ورود", exact: true })
+            .click();
+          await operatorPage
+            .getByRole("button", { name: "تأیید و ادامه" })
+            .click();
+          await operatorPage
+            .getByRole("heading", { name: "مدیریت متمرکز هویت و دسترسی" })
+            .waitFor();
+          await operatorPage
+            .getByRole("button", { name: "باز کردن منو" })
+            .click();
+          await operatorPage
+            .getByRole("button", { name: "ارائه‌دهندگان هویت و اعلان" })
+            .click();
+          await operatorPage
+            .getByRole("heading", { name: "هویت سازمانی و لغو دسترسی" })
+            .waitFor();
+          await operatorPage.locator(".enterprise-ops-card").first().waitFor();
+          assert.equal(
+            await operatorPage.locator(".enterprise-ops-card").count(),
+            4,
+          );
+          assert.equal(
+            await operatorPage.evaluate(
+              () => document.documentElement.scrollWidth <= window.innerWidth,
+            ),
+            true,
+          );
+          if (process.env.IAM_ENTERPRISE_STATUS_SCREENSHOT)
+            await operatorPage.screenshot({
+              path: process.env.IAM_ENTERPRISE_STATUS_SCREENSHOT,
+              fullPage: true,
+            });
+          await operatorContext.close();
         } finally {
           await chrome.close();
         }
       }
 
       assert.equal((await profile(repeat)).subject, firstProfile.subject);
+      assert.ok(repeat.refresh_token, "real offline grant issued");
+      const stillCross = await complete(await init(new Browser(), c));
+      assert.equal((await profile(stillCross)).subject, crossProfile.subject);
+      const pendingBeforeLogout = await prepareCallback();
+      const pbl = await pendingBeforeLogout.browser.post(
+        pendingBeforeLogout.prefix + "enterprise",
+        {},
+      );
+      assert.equal(pbl.status, 201);
+      const pendingCallback = (
+        await fetch((await pbl.json()).redirect, { redirect: "manual" })
+      ).headers.get("location");
+      const staleCredentials = await db.query(
+        "SELECT model,id,payload,expires_at FROM oidc_records WHERE payload->>'accountId'=$1 AND model IN ('AccessToken','AuthorizationCode','RefreshToken','Session','Grant')",
+        [firstProfile.subject],
+      );
+      assert.ok(staleCredentials.some((x) => x.model === "AccessToken"));
+      assert.ok(staleCredentials.some((x) => x.model === "RefreshToken"));
+      const epoch = () => Math.floor(Date.now() / 1000);
+      const logoutBody = () => ({
+        iss: issuer,
+        aud: providers[0].clientId,
+        sub: subject,
+        jti: randomUUID(),
+        iat: epoch(),
+        exp: epoch() + 90,
+        events: { "http://schemas.openid.net/event/backchannel-logout": {} },
+      });
+      const signLogout = (
+        claims,
+        signingKey = key.privateKey,
+        header = { alg: "RS256", kid: jwk.kid, typ: "logout+jwt" },
+      ) => {
+        const input = encode(header) + "." + encode(claims);
+        return (
+          input +
+          "." +
+          sign("RSA-SHA256", Buffer.from(input), signingKey).toString(
+            "base64url",
+          )
+        );
+      };
+      const sendLogout = (token, providerId = "provider-a") =>
+        fetch(
+          config.origin +
+            "/federation/enterprise/" +
+            providerId +
+            "/backchannel-logout",
+          {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ logout_token: token }),
+          },
+        );
+      for (const altered of [
+        { iss: issuer + "/other" },
+        { aud: providers[1].clientId },
+        { aud: [providers[0].clientId, "other"] },
+        { nonce: "forbidden" },
+        { sid: "upstream-specific-session" },
+        { events: { other: {} } },
+        { jti: "" },
+        { iat: epoch() - 600, exp: epoch() + 60 },
+        { exp: epoch() - 1 },
+      ])
+        assert.equal(
+          (await sendLogout(signLogout({ ...logoutBody(), ...altered })))
+            .status,
+          400,
+        );
+      const noSub = logoutBody();
+      delete noSub.sub;
+      assert.equal((await sendLogout(signLogout(noSub))).status, 400);
+      assert.equal(
+        (await sendLogout(signLogout(logoutBody(), badKey.privateKey))).status,
+        400,
+      );
+      assert.equal(
+        (await sendLogout(signLogout(logoutBody()), "provider-b")).status,
+        400,
+      );
+      assert.equal(
+        (await sendLogout(signLogout(logoutBody()), "provider-disabled"))
+          .status,
+        400,
+      );
+      assert.equal((await profile(repeat)).subject, firstProfile.subject);
+      const event = logoutBody(),
+        signedEvent = signLogout(event);
+      const results = await Promise.all([
+        sendLogout(signedEvent),
+        sendLogout(signedEvent),
+      ]);
+      assert.deepEqual(
+        results.map((r) => r.status),
+        [200, 200],
+      );
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM enterprise_revocation_receipts WHERE organization_id=$1 AND kind='logout'",
+            [orgA],
+          )
+        )[0].n,
+        1,
+      );
+      const deniedProfile = (token) =>
+        fetch(config.origin + "/api/v1/profile", {
+          headers: { authorization: "Bearer " + token },
+        });
+      assert.equal((await deniedProfile(repeat.access_token)).status, 401);
+      assert.equal((await profile(stillCross)).subject, crossProfile.subject);
+      const refresh = (token, client) =>
+        fetch(config.origin + "/oidc/token", {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            grant_type: "refresh_token",
+            client_id: client,
+            refresh_token: token,
+          }),
+        });
+      assert.equal((await refresh(repeat.refresh_token, a)).status, 400);
+      // A stale local browser or in-flight credential cannot resurrect token
+      // payloads after a committed logout; test the actual adapter write fence.
+      const { fencedCredentialWrite } =
+        await import("../dist/federation/enterprise-session-fence.js");
+      for (const row of staleCredentials.filter((x) =>
+        [
+          "AccessToken",
+          "RefreshToken",
+          "Session",
+          "AuthorizationCode",
+        ].includes(x.model),
+      )) {
+        await assert.rejects(
+          fencedCredentialWrite(db, row.model, row.payload, () => {
+            throw Error("stale write callback should not run");
+          }),
+          (e) =>
+            e?.message === "invalid_grant" &&
+            e?.error_detail === "Enterprise session revoked",
+        );
+      }
+      // If a stale server process bypassed the write path, the live read
+      // fence still rejects the old bearer. Reinsert only this test fixture.
+      const staleBearer=staleCredentials.find(x=>x.model==="AccessToken"&&x.id===repeat.access_token);
+      assert.ok(staleBearer);
+      await db.query("INSERT INTO oidc_records(model,id,payload,expires_at) VALUES($1,$2,$3,$4)",[
+        staleBearer.model,staleBearer.id,JSON.stringify(staleBearer.payload),staleBearer.expires_at
+      ]);
+      assert.equal((await deniedProfile(repeat.access_token)).status,401);
+      await db.query("DELETE FROM oidc_records WHERE model=$1 AND id=$2",[staleBearer.model,staleBearer.id]);
+      assert.equal(
+        (await pendingBeforeLogout.browser.request(pendingCallback)).status,
+        403,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 1250));
+      const afterLogout = await complete(await init(new Browser(), a));
+      assert.equal((await profile(afterLogout)).subject, firstProfile.subject);
+      assert.equal(
+        (await sendLogout(signedEvent)).status,
+        200,
+        "identical retry must ACK without revoking new session",
+      );
+      assert.equal((await profile(afterLogout)).subject, firstProfile.subject);
+      const refreshed=await refresh(afterLogout.refresh_token,a);
+      assert.equal(refreshed.status,200,await refreshed.clone().text());
+      const rotated=await refreshed.json();
+      assert.equal((await profile(rotated)).subject,firstProfile.subject);
+      assert.equal(
+        (await sendLogout(signLogout({ ...event, sub: "another-subject" })))
+          .status,
+        400,
+      );
+      // A revoked upstream account is now permanently disabled. SCIM is a
+      // bounded PATCH subset and an exact subject endpoint can pre-deny JIT.
+      machineTokenA=await machineToken(machineA,resourceA);
+      machineTokenB=await machineToken(machineB,resourceB);
+      const patchBody = {
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+        Operations: [{ op: "replace", path: "active", value: false }],
+      };
+      const patchScim = (token, providerId, id, body = patchBody) =>
+        fetch(config.origin + "/scim/v2/" + providerId + "/Users/" + id, {
+          method: "PATCH",
+          headers: {
+            "content-type": "application/scim+json",
+            authorization: "Bearer " + token,
+          },
+          body: JSON.stringify(body),
+        });
+      assert.equal(
+        (await patchScim(machineTokenB, "provider-a", firstProfile.subject))
+          .status,
+        403,
+      );
+      assert.equal(
+        (await patchScim(machineTokenA, "provider-b", crossProfile.subject))
+          .status,
+        403,
+      );
+      assert.equal(
+        (await patchScim(machineTokenA, "provider-a", crossProfile.subject))
+          .status,
+        404,
+      );
+      assert.equal(
+        (await patchScim(machineTokenA, "provider-a", localUser)).status,
+        404,
+      );
+      assert.equal(
+        (
+          await patchScim(
+            afterLogout.access_token,
+            "provider-a",
+            firstProfile.subject,
+          )
+        ).status,
+        401,
+      );
+      assert.equal(
+        (
+          await patchScim(machineTokenA, "provider-a", firstProfile.subject, {
+            ...patchBody,
+            Operations: [{ op: "replace", path: "active", value: true }],
+          })
+        ).status,
+        400,
+      );
+      assert.equal((await profile(afterLogout)).subject, firstProfile.subject);
+      assert.equal(
+        (await patchScim(machineTokenA, "provider-a", firstProfile.subject))
+          .status,
+        204,
+      );
+      assert.equal(
+        (await patchScim(machineTokenA, "provider-a", firstProfile.subject))
+          .status,
+        204,
+      );
+      assert.equal((await deniedProfile(afterLogout.access_token)).status, 401);
+      assert.equal((await refresh(rotated.refresh_token,a)).status,400);
+      assert.equal((await deniedProfile(rotated.access_token)).status,401);
+      assert.equal((await profile(stillCross)).subject, crossProfile.subject);
+      // Ordinary membership reenable cannot resurrect an upstream tombstone.
+      await db.query(
+        "UPDATE memberships SET enabled=true WHERE organization_id=$1 AND identity_id=$2",
+        [orgA, firstProfile.subject],
+      );
+      assert.equal(await identities.allowed(firstProfile.subject, a), false);
+      const unexpectedSubject = "unprovisioned-" + randomUUID(),
+        deprovEvent = randomUUID();
+      const direct = (token, providerId, body) =>
+        fetch(
+          config.origin + "/api/v1/enterprise/" + providerId + "/deprovision",
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: "Bearer " + token,
+            },
+            body: JSON.stringify(body),
+          },
+        );
+      assert.equal(
+        (
+          await direct(machineTokenA, "provider-a", {
+            subject: unexpectedSubject,
+            eventId: deprovEvent,
+          })
+        ).status,
+        204,
+      );
+      assert.equal(
+        (
+          await direct(machineTokenA, "provider-a", {
+            subject: unexpectedSubject,
+            eventId: deprovEvent,
+          })
+        ).status,
+        204,
+      );
+      assert.equal(
+        (
+          await direct(machineTokenA, "provider-a", {
+            subject: "mismatched-subject",
+            eventId: deprovEvent,
+          })
+        ).status,
+        409,
+      );
+      upstreamSubject = unexpectedSubject;
+      const unknown = await prepareCallback(),
+        ub = await unknown.browser.post(unknown.prefix + "enterprise", {});
+      assert.equal(ub.status, 201);
+      const ul = await fetch((await ub.json()).redirect, {
+        redirect: "manual",
+      });
+      assert.equal(
+        (await unknown.browser.request(ul.headers.get("location"))).status,
+        403,
+      );
+      upstreamSubject = subject;
       await db.query(
         "UPDATE memberships SET enabled=false WHERE organization_id=$1 AND identity_id=$2",
         [orgA, firstProfile.subject],
@@ -834,11 +1312,30 @@ test(
         )[0].enabled,
         false,
       );
+      const operatorToken = await complete(
+        await init(new Browser(), "imbria-console"),
+        true,
+        true,
+      );
+      const responseStatus = await fetch(
+        config.origin + "/api/v1/providers/status",
+        { headers: { authorization: "Bearer " + operatorToken.access_token } },
+      );
+      assert.equal(responseStatus.status, 200);
+      const status = await responseStatus.json();
+      const pA = status.enterprise.providers.find((p) => p.id === "provider-a");
+      assert.equal(pA.logoutReceipts, 1);
+      assert.equal(pA.deprovisioned, 1);
+      assert.equal(pA.deprovisionReceipts, 2);
+      assert.equal(status.enterprise.liveVerified, false);
+      assert.equal(JSON.stringify(status).includes(secret), false);
+      assert.equal(JSON.stringify(status).includes(subject), false);
       assert.equal(unexpectedCount, 0);
     } finally {
       try {
         await app?.close();
-        if(fixtureCreated)await fixtureAdmin.query('DROP DATABASE "'+fixtureName+'"');
+        if (fixtureCreated)
+          await fixtureAdmin.query('DROP DATABASE "' + fixtureName + '"');
       } finally {
         await fixtureAdmin?.end();
         await new Promise((resolve) => upstream.close(resolve));

@@ -16,6 +16,8 @@ const definition = z
     enabled: z.boolean(),
     mode: z.enum(["enterprise_only", "mixed"]),
     allowJitProvisioning: z.boolean(),
+    backchannelLogout: z.boolean().optional().default(false),
+    deprovisioner: z.object({ clientId: id, resource: id }).strict().optional(),
     issuer: url,
     discoveryUrl: url,
     authorizationEndpoint: url,
@@ -95,7 +97,8 @@ export function parseEnterpriseDefinitions(raw: unknown) {
     throw new Error("Invalid enterprise federation configuration");
   const { subjectKey, providers } = parsed.data;
   const ids = new Set<string>(),
-    apps = new Set<string>();
+    apps = new Set<string>(),
+    machines = new Set<string>();
   const entries = providers.map((p) => {
     const issuer = exactUrl(p.issuer, true);
     for (const endpoint of [
@@ -116,6 +119,28 @@ export function parseEnterpriseDefinitions(raw: unknown) {
     )
       throw new Error("Invalid or duplicate enterprise federation provider");
     ids.add(p.id);
+    // A logout token must identify exactly one upstream client trust realm.
+    // Never infer which tenant is intended from a route when issuer/audience
+    // are shared across configured mappings.
+    if (
+      p.backchannelLogout &&
+      providers.filter(
+        (o) => o.issuer === p.issuer && o.clientId === p.clientId,
+      ).length !== 1
+    )
+      throw new Error(
+        "Back-channel logout requires a unique upstream issuer/client binding",
+      );
+    if (p.deprovisioner) {
+      if (
+        p.deprovisioner.clientId === p.deprovisioner.resource ||
+        reserved.has(p.deprovisioner.clientId) ||
+        reserved.has(p.deprovisioner.resource) ||
+        machines.has(p.deprovisioner.clientId)
+      )
+        throw new Error("Invalid or duplicate enterprise deprovisioner");
+      machines.add(p.deprovisioner.clientId);
+    }
     for (const a of p.applicationIds) {
       if (reserved.has(a) || apps.has(a))
         throw new Error("Invalid or duplicate enterprise application mapping");
@@ -192,4 +217,13 @@ export function enterpriseOnlyApplications() {
         organizationId: p.organizationId,
       })),
     );
+}
+
+export function configuredEnterpriseProviderById(id: string) {
+  return loaded.entries.find((p) => p.id === id);
+}
+/** Server-only provider inventory. Callers must map to a redacted status
+ * projection; never return definition/clientSecret/subject key directly. */
+export function enterpriseProviderInventory() {
+  return loaded.entries;
 }

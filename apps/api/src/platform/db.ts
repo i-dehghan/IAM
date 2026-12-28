@@ -44,12 +44,34 @@ CREATE TABLE IF NOT EXISTS enterprise_federation_transactions (
   verifier text NOT NULL, nonce text NOT NULL, expires_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS enterprise_federation_expires_idx ON enterprise_federation_transactions(expires_at);
+ALTER TABLE enterprise_federation_transactions ADD COLUMN IF NOT EXISTS started_at timestamptz NOT NULL DEFAULT now();
 CREATE TABLE IF NOT EXISTS enterprise_federation_finishes (
   finish_digest text PRIMARY KEY, interaction_id text NOT NULL, application_id text NOT NULL,
   organization_id uuid NOT NULL, provider_id text NOT NULL, config_fingerprint text NOT NULL,
   identity_id uuid NOT NULL REFERENCES identities(id), expires_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS enterprise_federation_finish_expires_idx ON enterprise_federation_finishes(expires_at);
+ALTER TABLE enterprise_federation_finishes ADD COLUMN IF NOT EXISTS authenticated_at bigint;
+CREATE TABLE IF NOT EXISTS enterprise_subject_revocations (
+  organization_id uuid NOT NULL REFERENCES organizations(id), provider_id text NOT NULL,
+  authority text NOT NULL, subject_digest text NOT NULL,
+  deprovisioned_at timestamptz, logout_before bigint NOT NULL DEFAULT 0 CHECK(logout_before>=0),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(organization_id,provider_id,authority,subject_digest)
+);
+CREATE TABLE IF NOT EXISTS enterprise_revocation_receipts (
+  organization_id uuid NOT NULL REFERENCES organizations(id), provider_id text NOT NULL,
+  authority text NOT NULL, kind text NOT NULL CHECK(kind IN ('deprovision','scim','logout')), event_digest text NOT NULL,
+  subject_digest text NOT NULL, fingerprint text NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(organization_id,provider_id,authority,kind,event_digest)
+);
+CREATE TABLE IF NOT EXISTS enterprise_session_leases (
+  session_uid text PRIMARY KEY, identity_id uuid NOT NULL REFERENCES identities(id),
+  auth_time bigint NOT NULL CHECK(auth_time>0), expires_at timestamptz NOT NULL,
+  revoked_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS enterprise_session_identity_idx ON enterprise_session_leases(identity_id);
+
 
 CREATE TABLE IF NOT EXISTS federation_transactions (state text PRIMARY KEY, interaction_id text NOT NULL, verifier text NOT NULL, nonce text NOT NULL, expires_at timestamptz NOT NULL, linked_identity uuid REFERENCES identities(id), verified boolean NOT NULL DEFAULT false);
 CREATE TABLE IF NOT EXISTS sandbox_messages (id uuid PRIMARY KEY, interaction_id text NOT NULL, recipient text NOT NULL, ciphertext text NOT NULL, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
@@ -132,6 +154,7 @@ CREATE TABLE IF NOT EXISTS mfa_credentials (identity_id uuid PRIMARY KEY REFEREN
 CREATE TABLE IF NOT EXISTS mfa_enrollments (identity_id uuid PRIMARY KEY REFERENCES identities(id),ciphertext text NOT NULL,expires_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS mfa_recovery_codes (identity_id uuid REFERENCES identities(id),digest text NOT NULL,used_at timestamptz,PRIMARY KEY(identity_id,digest));
 CREATE TABLE IF NOT EXISTS mfa_pending_login (interaction_id text PRIMARY KEY,identity_id uuid NOT NULL REFERENCES identities(id),client_id text NOT NULL,primary_amr text NOT NULL,expires_at timestamptz NOT NULL,used boolean NOT NULL DEFAULT false);
+ALTER TABLE mfa_pending_login ADD COLUMN IF NOT EXISTS authenticated_at bigint;
 CREATE TABLE IF NOT EXISTS account_actions (id uuid PRIMARY KEY,digest text UNIQUE NOT NULL,kind text NOT NULL CHECK(kind IN ('invite','reset')),email text NOT NULL,organization_id uuid REFERENCES organizations(id),identity_id uuid REFERENCES identities(id),created_by uuid REFERENCES identities(id),expires_at timestamptz NOT NULL,used_at timestamptz,created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS account_actions_target_idx ON account_actions(kind,email,organization_id,expires_at);
 CREATE TABLE IF NOT EXISTS saas_signup (action_id uuid PRIMARY KEY REFERENCES account_actions(id),slug text NOT NULL,name text NOT NULL,created_at timestamptz NOT NULL DEFAULT now());

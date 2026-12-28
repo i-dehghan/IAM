@@ -269,7 +269,7 @@ export class InteractionController {
       redirect: await this.oidc.provider.interactionResult(
         req,
         res,
-        { login: { accountId: result.id, amr: result.amr } },
+        { login: { accountId: result.id, amr: result.amr, ...(result.authTime!==undefined?{ts:result.authTime}:{}) } },
         { mergeWithLastSubmission: false },
       ),
     };

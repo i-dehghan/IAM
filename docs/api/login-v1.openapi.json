@@ -2262,6 +2262,214 @@
           }
         }
       }
+    },
+    "/federation/enterprise/{provider}/backchannel-logout": {
+      "post": {
+        "summary": "Validate a subject-only enterprise OIDC back-channel Logout Token",
+        "description": "Opt-in unique issuer/audience binding. Signed RS256, state-independent server-to-server POST. SID-scoped events are rejected, identical JTI retry acknowledges without repeating revocation.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{2,62}$"
+            }
+          }
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "logout_token": {
+                    "type": "string",
+                    "maxLength": 8192
+                  }
+                },
+                "required": ["logout_token"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Logout accepted or identical retry acknowledged"
+          },
+          "400": {
+            "description": "Invalid or unsupported request"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "Service or verification keys unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/enterprise/{provider}/deprovision": {
+      "post": {
+        "summary": "Permanently deny a verified external subject, including pre-JIT",
+        "description": "Requires platform-managed OAuth machine token with exact operator-pinned provider/tenant/resource and only enterprise.deprovision scope. No email matching or reactivation.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{2,62}$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "subject": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "eventId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._~:-]+$"
+                  }
+                },
+                "required": ["subject", "eventId"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Tombstone recorded or retry acknowledged"
+          },
+          "400": {
+            "description": "Invalid or unsupported request"
+          },
+          "401": {
+            "description": "Protected machine authentication required"
+          },
+          "403": {
+            "description": "Wrong provider, tenant, resource or scope"
+          },
+          "409": {
+            "description": "Event identifier already used for a different subject"
+          }
+        }
+      }
+    },
+    "/scim/v2/{provider}/Users/{id}": {
+      "patch": {
+        "summary": "SCIM PatchOp subset: deactivate the mapped local pseudonymous User UUID",
+        "description": "Only a single replace active=false operation is supported. Requires the exact protected enterprise.deprovision machine binding. No listing, insertion, profile writes, groups, or active=true.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{2,62}$"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/scim+json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schemas": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+                      }
+                    ],
+                    "minItems": 1,
+                    "maxItems": 1
+                  },
+                  "Operations": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "type": "string",
+                          "pattern": "^[rR][eE][pP][lL][aA][cC][eE]$"
+                        },
+                        "path": {
+                          "const": "active"
+                        },
+                        "value": {
+                          "const": false
+                        }
+                      },
+                      "required": ["op", "path", "value"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["schemas", "Operations"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "User deprovisioned or repeat acknowledged"
+          },
+          "400": {
+            "description": "Invalid or unsupported request"
+          },
+          "401": {
+            "description": "Protected machine authentication required"
+          },
+          "403": {
+            "description": "Wrong provider, tenant, resource or scope"
+          },
+          "404": {
+            "description": "Mapped user not found"
+          }
+        }
+      }
     }
   },
   "components": {

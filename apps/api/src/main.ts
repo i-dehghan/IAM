@@ -180,6 +180,8 @@ export async function createApp() {
     }),
   );
   server.use(app.get(LoginUiPolicy).cors());
+  server.use("/federation/enterprise/:provider/backchannel-logout",express.urlencoded({extended:false,limit:"12kb",parameterLimit:2}));
+  server.use("/scim/v2",express.json({type:["application/scim+json","application/json"],limit:"32kb"}));
   server.use(express.json({ limit: "32kb" }));
   server.use(
     "/assets",

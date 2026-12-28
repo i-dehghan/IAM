@@ -32,6 +32,7 @@ import {
 } from "./enterprise-config.js";
 
 import { providerForClient } from "./enterprise-policy.js";
+import { subjectRevocation } from "./enterprise-session-fence.js";
 
 const callbackPath = "/federation/enterprise/callback";
 const callback = config.origin + callbackPath;
@@ -162,7 +163,7 @@ export class EnterpriseFederation {
     )
       throw safeError();
 
-    let subject: string;
+    let subject: string, authenticatedAt: number;
     try {
       const c = await this.client(p);
       const tokens = await oidc.authorizationCodeGrant(c, url, {
@@ -189,10 +190,11 @@ export class EnterpriseFederation {
         !/^[\x21-\x7e]+$/.test(claims.sub) ||
         typeof claims.iat !== "number" ||
         typeof claims.exp !== "number" ||
-        typeof claims.auth_time !== "number"
+        !Number.isSafeInteger(claims.auth_time) || Number(claims.auth_time)<=0
       )
         throw safeError();
       subject = claims.sub;
+      authenticatedAt = Number(claims.auth_time);
     } catch {
       throw safeError();
     }
@@ -212,6 +214,10 @@ export class EnterpriseFederation {
       )
         throw safeError();
       const subjectHash = enterpriseSubjectDigest(p, subject);
+      const revoked = await subjectRevocation(q,p,subjectHash);
+      const cutoff=Number(revoked?.logout_before??0);
+      if(revoked?.deprovisioned_at || authenticatedAt<=cutoff ||
+        (cutoff>0 && Math.floor(new Date(tx.started_at).getTime()/1000)<=cutoff))throw safeError();
       const [existing] = await q.query(
         "SELECT identity_id FROM enterprise_subjects WHERE organization_id=$1 AND provider_id=$2 AND authority=$3 AND subject_digest=$4",
         [p.organizationId, p.id, p.authority, subjectHash],
@@ -255,7 +261,7 @@ export class EnterpriseFederation {
       );
       if (!active) throw safeError();
       await q.query(
-        "INSERT INTO enterprise_federation_finishes(finish_digest,interaction_id,application_id,organization_id,provider_id,config_fingerprint,identity_id,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '1 minute')",
+        "INSERT INTO enterprise_federation_finishes(finish_digest,interaction_id,application_id,organization_id,provider_id,config_fingerprint,identity_id,expires_at,authenticated_at) VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '1 minute',$8)",
         [
           digest(finish),
           tx.interaction_id,
@@ -264,6 +270,7 @@ export class EnterpriseFederation {
           p.id,
           tx.config_fingerprint,
           identityId,
+          authenticatedAt,
         ],
       );
     });
@@ -283,7 +290,16 @@ export class EnterpriseFederation {
       enterpriseConfigFingerprint(current) !== r.config_fingerprint
     )
       throw safeError();
-    return { id: String(r.identity_id), org: String(r.organization_id) };
+    const authTime=Number(r.authenticated_at);
+    if(!Number.isSafeInteger(authTime)||authTime<=0)throw safeError();
+    const [external]=await this.db.query(
+      "SELECT s.subject_digest FROM enterprise_subjects s WHERE s.identity_id=$1 AND s.organization_id=$2 AND s.provider_id=$3 AND s.authority=$4",
+      [r.identity_id,current.organizationId,current.id,current.authority]
+    );
+    if(!external)throw safeError();
+    const revoked=await subjectRevocation(this.db,current,external.subject_digest);
+    if(revoked?.deprovisioned_at||authTime<=Number(revoked?.logout_before??0))throw safeError();
+    return { id: String(r.identity_id), org: String(r.organization_id), authTime };
   }
 }
 @Controller()
@@ -381,10 +397,10 @@ export class EnterpriseController {
       sameSite: "lax",
     });
     if (!value || !stateFormat.test(value)) throw safeError();
-    const { id, org } = await this.federation.consume(uid, clientId, value);
+    const { id, org, authTime } = await this.federation.consume(uid, clientId, value);
     if (!(await this.identities.allowed(id, clientId))) throw safeError();
     await audit(this.db, "login.enterprise", id, org, clientId);
-    if (await this.mfa.prepare(uid, id, clientId, "federated")) {
+    if (await this.mfa.prepare(uid, id, clientId, "federated", authTime)) {
       res.redirect(
         303,
         (await this.loginUi.originForClient(clientId)) + "/interaction/" + uid,
@@ -394,7 +410,7 @@ export class EnterpriseController {
     await this.oidcService.provider.interactionFinished(
       req,
       res,
-      { login: { accountId: id, amr: ["federated"] } },
+      { login: { accountId: id, amr: ["federated"], ts: authTime } },
       { mergeWithLastSubmission: false },
     );
   }

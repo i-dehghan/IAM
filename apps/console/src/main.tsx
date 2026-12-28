@@ -1919,7 +1919,7 @@ function Console({ user }: { user: User }) {
               به‌روزرسانی
             </button>
             <Records
-              rows={Object.entries(providers).map(
+              rows={Object.entries(providers).filter(([name])=>name!=="enterprise").map(
                 ([name, value]: [string, any]) => ({
                   name,
                   mode: value.mode ?? "OIDC",
@@ -1932,6 +1932,22 @@ function Console({ user }: { user: User }) {
               )}
               cols={["name", "mode", "configured", "liveVerified", "queue"]}
             />
+            <div className="panel-heading enterprise-ops-heading"><div><h2>هویت سازمانی و لغو دسترسی</h2><p>تنظیمات اپراتور و رخدادهای پذیرفته‌شده، بدون نمایش شناسه خام کاربر یا کلید خصوصی.</p></div><ShieldCheck size={24} aria-hidden="true"/></div>
+            {providers.enterprise?.providers?.length ? (
+              <div className="enterprise-ops-grid">
+                {providers.enterprise.providers.map((p:Row)=><article className="enterprise-ops-card" key={p.id}>
+                  <header><div><h3>{p.label}</h3><small><bdi>{p.id}</bdi></small></div><span className={"badge "+(p.enabled?"good":"")}>{p.enabled?"فعال":"غیرفعال"}</span></header>
+                  <div className="enterprise-ops-badges">
+                    <span className="badge">{p.mode==="enterprise_only"?"فقط ورود سازمانی":"ورود ترکیبی"}</span>
+                    <span className={"badge "+(p.logoutConfigured?"good":"")}>خروج مرکزی: {p.logoutConfigured?"پیکربندی‌شده":"خاموش"}</span>
+                    <span className={"badge "+(p.deprovisionConfigured?"good":"")}>لغو عضویت: {p.deprovisionConfigured?"پیکربندی‌شده":"خاموش"}</span>
+                  </div>
+                  <dl><div><dt>هویت‌های متصل</dt><dd>{p.linked}</dd></div><div><dt>لغو دائمی</dt><dd>{p.deprovisioned}</dd></div><div><dt>رخداد خروج</dt><dd>{p.logoutReceipts}</dd></div><div><dt>رخداد لغو دسترسی</dt><dd>{p.deprovisionReceipts}</dd></div></dl>
+                  {p.logoutUri&&<p className="enterprise-ops-uri"><small>نشانی ثبت خروج مرکزی (فقط subject)</small><code dir="ltr">{p.logoutUri}</code></p>}
+                  <small>اتصال زنده به ارائه‌دهنده واقعی هنوز تأیید نشده است.</small>
+                </article>)}
+              </div>
+            ) : <EmptyState text="ارائه‌دهنده سازمانی پیکربندی نشده" detail="نگاشت IdP و مجوز لغو دسترسی توسط تنظیمات امن اپراتور ایجاد می‌شود."/>}
           </section>
         )}
         {tab === "mail" && (

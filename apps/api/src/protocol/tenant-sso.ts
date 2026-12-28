@@ -1,6 +1,7 @@
 import { errors, interactionPolicy } from "oidc-provider";
 import type { Database } from "../platform/db.js";
 import { INBOX_CLIENT } from "../sandbox-inbox/policy.js";
+import { bindEnterpriseSession } from "../federation/enterprise-session-fence.js";
 import { activeClient } from "./client-policy.js";
 
 export const SESSION_TTL_SECONDS = 28800;
@@ -64,6 +65,9 @@ export function tenantInteractionPolicy(db: Database) {
           if (!binding || binding.realm !== realm)
             return interactionPolicy.Check.REQUEST_PROMPT;
         }
+
+        if(!(await bindEnterpriseSession(db,session.accountId,session.uid,session.loginTs)))
+          return interactionPolicy.Check.REQUEST_PROMPT;
 
         // Bind the new (possibly rotated) cookie id to the authenticated
         // realm. An existing id can only retain its original account/realm.

@@ -29,6 +29,7 @@ import {
   createClientSecret,
   revokeClientTokens,
   audience,
+  protectedMachineScopes,
 } from "../protocol/client-policy.js";
 import { assertCapacity } from "../saas/quota.js";
 import { OidcService } from "../protocol/service.js";
@@ -423,11 +424,11 @@ export class ManagementController {
           "Machine target must be an enabled confidential application",
         );
       const scopes = [...new Set(x.scopes)];
-      const protectedMachine = scopes.includes("entitlement.fulfill");
+      const protectedMachine = scopes.some(scope=>protectedMachineScopes.has(scope));
       if(protectedMachine){
-        if(scopes.length!==1)throw new BadRequestException("Billing machine must have only entitlement.fulfill scope");
+        if(scopes.length!==1)throw new BadRequestException("Protected machine must have exactly one reserved scope");
         const [operator]=await q.query("SELECT id FROM identities WHERE id=$1 AND enabled AND platform_admin FOR SHARE",[r.principal.id]);
-        if(!operator||r.principal.client!=="imbria-console")throw new ForbiddenException("Billing machine credentials require the platform operator");
+        if(!operator||r.principal.client!=="imbria-console")throw new ForbiddenException("Protected machine credentials require the platform operator");
       }
       const valid = await q.query(
         "SELECT code FROM permissions WHERE application_id=$1 AND code=ANY($2::text[])",

@@ -10,6 +10,7 @@ import { Database, type Sql } from "../platform/db.js";
 import { readSecrets } from "../platform/config.js";
 import { encryptCode, decryptCode } from "../notification/service.js";
 import { IdentityService, verifyPassword, audit } from "./service.js";
+import { identityRevocation } from "../federation/enterprise-session-fence.js";
 const key = (id: string) => "mfa:" + id;
 const recoveryDigest = (id: string, code: string) =>
   createHmac("sha256", readSecrets().otpKey)
@@ -162,11 +163,11 @@ export class MfaService {
     if (!ok) throw new UnauthorizedException("Invalid MFA code");
     return { enabled: false };
   }
-  async prepare(uid: string, id: string, client: string, method: string) {
+  async prepare(uid: string, id: string, client: string, method: string, authenticatedAt?: number) {
     if (!(await this.enabled(id))) return false;
     await this.db.query(
-      "INSERT INTO mfa_pending_login(interaction_id,identity_id,client_id,primary_amr,expires_at) VALUES($1,$2,$3,$4,now()+interval '5 minutes') ON CONFLICT(interaction_id) DO UPDATE SET identity_id=excluded.identity_id,client_id=excluded.client_id,primary_amr=excluded.primary_amr,expires_at=excluded.expires_at,used=false",
-      [uid, id, client, method],
+      "INSERT INTO mfa_pending_login(interaction_id,identity_id,client_id,primary_amr,expires_at,authenticated_at) VALUES($1,$2,$3,$4,now()+interval '5 minutes',$5) ON CONFLICT(interaction_id) DO UPDATE SET identity_id=excluded.identity_id,client_id=excluded.client_id,primary_amr=excluded.primary_amr,expires_at=excluded.expires_at,authenticated_at=excluded.authenticated_at,used=false",
+      [uid, id, client, method, authenticatedAt??null],
     );
     return true;
   }
@@ -197,7 +198,11 @@ export class MfaService {
         "SELECT * FROM mfa_pending_login WHERE interaction_id=$1 AND client_id=$2 AND expires_at>now() AND used=false FOR UPDATE",
         [uid, client],
       );
-      if (!r || !(await this.consume(q, r.identity_id, code))) return;
+      if (!r) return;
+      const external=await identityRevocation(q,r.identity_id);
+      const authTime=external?Number(r.authenticated_at):undefined;
+      if(external&&(external.deprovisioned_at||!Number.isSafeInteger(authTime)||Number(authTime)<=Number(external.logout_before)))return;
+      if(!(await this.consume(q, r.identity_id, code)))return;
       await q.query(
         "UPDATE mfa_pending_login SET used=true WHERE interaction_id=$1",
         [uid],
@@ -205,6 +210,7 @@ export class MfaService {
       await audit(q, "login.mfa", r.identity_id, null, client);
       return {
         id: r.identity_id as string,
+        authTime,
         amr: [
           r.primary_amr,
           /^\d{6}$/.test(code) ? "otp" : "recovery_code",

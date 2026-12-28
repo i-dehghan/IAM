@@ -68,7 +68,7 @@ export async function enterpriseLoginMethod(q: Sql, clientId: string) {
 export async function enterpriseIdentity(q: Sql, identityId: string) {
   return (
     await q.query(
-      "SELECT organization_id,provider_id,authority FROM enterprise_subjects WHERE identity_id=$1",
+      "SELECT s.organization_id,s.provider_id,s.authority,r.deprovisioned_at FROM enterprise_subjects s LEFT JOIN enterprise_subject_revocations r ON (r.organization_id,r.provider_id,r.authority,r.subject_digest)=(s.organization_id,s.provider_id,s.authority,s.subject_digest) WHERE s.identity_id=$1",
       [identityId],
     )
   )[0];
@@ -88,6 +88,7 @@ export async function enterpriseAccess(
   );
   if (!subject) return enterpriseOnly ? false : undefined;
   if (
+    subject.deprovisioned_at ||
     !p ||
     p.organizationId !== subject.organization_id ||
     p.id !== subject.provider_id ||

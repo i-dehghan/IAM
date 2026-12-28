@@ -91,11 +91,11 @@ replicaهای Identity قرار دهید. مسیر را در
   **تمام** replicaها و راه‌اندازی دوباره Identity، اعتبارسنجی زنده
   Imbria برای هویت فدرال را می‌بندد. غیرفعال‌کردن عضویت محلی نیز فوراً
   توکن‌های آنلاین را رد می‌کند؛ JIT هرگز عضویت غیرفعال را بازنمی‌گرداند.
-- وضعیت کاربر در IdP بیرونی هنگام ورود مجدد بررسی می‌شود؛ هنوز
-  back-channel logout، SCIM/deprovisioning یا introspection نشست
-  بالادستی وجود ندارد. برای قطع فوری دسترسی از سمت شرکت باید عضویت
-  Imbria نیز لغو شود. طول عمر نشست/توکن، سیاست SLA و تست IdP واقعی
-  باید قبل از انتشار سازمانی بررسی شوند.
+- وضعیت کاربر در IdP بیرونی هنگام ورود مجدد بررسی می‌شود. قابلیت‌های
+  اختیاری logout/deprovision در بخش ۰٫۲۳ همین راهنما آمده‌اند؛
+  introspection نشست بالادستی و اتصال IdP واقعی هنوز نیازمند بررسی‌اند.
+  طول عمر نشست/توکن، سیاست SLA و تست IdP واقعی باید قبل از انتشار
+  سازمانی بررسی شوند.
 - `subjectKey` باید پایدار، خارج از Git، محدود به اپراتور و در
   همه replicaها یکسان باشد. تغییر کلید، issuer یا clientId مرز
   مرجع اعتماد جدید ایجاد می‌کند؛ حساب‌های قبلی نباید با ایمیل
@@ -156,3 +156,132 @@ PKCE و کلید RSA/JWKS واقعی برای سناریوهای زیر اجرا
 دیتابیس تست اشاره کند. آزمون Federation دیتابیس جداگانه با نام تصادفی
 می‌سازد و فقط همان دیتابیس را پس از بستن برنامه پاک می‌کند؛ داده و کلید
 سایر آزمون‌ها تغییر نمی‌کنند.
+
+## ۰٫۲۳ — لغو نشست و Deprovisioning سازمانی
+
+دو مسیر مستقل و **اختیاری** به همین پیکربندی خصوصی اضافه شده‌اند:
+
+~~~json
+{
+  "backchannelLogout": true,
+  "deprovisioner": {
+    "clientId": "erp-lifecycle-worker",
+    "resource": "erp-lifecycle-api"
+  }
+}
+~~~
+
+این دو فیلد در هر provider تعریف می‌شوند. نبودشان به معنی غیرفعال‌بودن
+همان قابلیت است و سازگاری ورود نسخه قبل را حفظ می‌کند. مسیرهای جدید
+هیچ نقش، اشتراک تجاری یا دسترسی ایجاد نمی‌کنند.
+
+### خروج مرکزی OIDC
+
+در IdP سازمانی، این نشانی HTTPS را برای **همان** confidential RP ثبت
+کنید:
+
+~~~text
+https://<IMBRIA-HOST>/federation/enterprise/<provider-id>/backchannel-logout
+~~~
+
+این پیاده‌سازی subset خروج مبتنی بر subject در
+[OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)
+را دارد. در ثبت RP، backchannel_logout_session_required=false
+انتخاب می‌شود. برای فعال‌کردن این قابلیت، ترکیب issuer و client ID
+بالادستی باید در کل تنظیمات یکتا باشد (حتی tenant دیگری با client ID
+مشترک پذیرفته نمی‌شود). IdPهایی که صرفاً sid یا حتی ترکیب
+sid+sub می‌فرستند در این نسخه پشتیبانی نمی‌شوند: سیستم عامدانه درخواست
+محدود به یک session خارجی را به logout گسترده همه نشست‌ها تبدیل نمی‌کند.
+
+IdP درخواست POST application/x-www-form-urlencoded با تنها فیلد
+logout_token (JWT امضاشده RS256) ارسال می‌کند. JWT باید
+iss، aud دقیق و یکتای RP، sub، jti، iat و
+events: {"http://schemas.openid.net/event/backchannel-logout":{}}
+داشته باشد، بدون nonce/sid/claim اضافی. exp اختیاری و در صورت وجود
+کنترل می‌شود. تنها JWKS URI تأییدشده با timeout، حد اندازه پاسخ، و
+بدون redirect فراخوانی می‌شود؛ کلید یا URL داخل JWT پذیرفته نمی‌شود.
+توکن قدیمی‌تر از ۱۲۰ ثانیه و JWT منقضی یا امضای نامعتبر رد می‌شود.
+jti به شکل digest و رسید اتمیک ثبت می‌شود. retry کاملاً یکسان ۲۰۰
+دریافت می‌کند، اما نشست تازه را دوباره لغو نمی‌کند. استفاده از JTI با
+محتوای تغییرکرده رد می‌شود.
+
+خروج موفق، نشست‌ها، کدها، access tokenها، refresh tokenها و grantهای
+هویت مستعار همان tenant/provider را در Imbria با یک تراکنش لغو می‌کند.
+زمان مرزی پایدار DB و lease نشست از بازگشت credential قدیمی در درخواست
+درحال پردازش جلوگیری می‌کنند. ورود جدید با احراز هویت تازه از IdP ممکن
+است؛ تعاملی که قبل از خروج آغاز شده یا auth_time قدیمی دارد پذیرفته
+نمی‌شود. اگر خروج و ورود تازه در یک ثانیه رخ دهند، ورود باید دوباره
+آغاز شود. کوکی قدیمی دیگر احراز هویت محسوب نمی‌شود.
+
+### لغو دائمی حساب خارجی (SCIM subset)
+
+اپراتور یک resource محرمانه اختصاصی برای lifecycle و یک machine client
+محافظت‌شده با **تنها** permission برابر enterprise.deprovision
+ایجاد می‌کند. توکن از /oidc/token با
+grant_type=client_credentials،
+resource=urn:imbria:api:<resource-id> و همان scope گرفته می‌شود.
+ایجاد یا گردش secret این machine client فقط توسط اپراتور پلتفرم ممکن
+است و tenant admin عادی نمی‌تواند این اختیار را ایجاد یا rotate کند.
+نگاشت دقیق provider، organization، machine client و resource در فایل
+خصوصی الزامی است؛ توکن انسانی، API key عادی، scope عمومی یا bearer
+متعلق به tenant دیگر پذیرفته نمی‌شود.
+
+مسیر SCIM محدود به PatchOp بخش ۳٫۵٫۲
+[RFC 7644](https://www.rfc-editor.org/rfc/rfc7644#section-3.5.2) است:
+
+~~~text
+PATCH /scim/v2/<provider-id>/Users/<Imbria-subject-uuid>
+Authorization: Bearer <protected-machine-token>
+Content-Type: application/scim+json
+
+{
+  "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+  "Operations": [{"op":"replace","path":"active","value":false}]
+}
+~~~
+
+شناسه مسیر UUID مستعار صادرشده توسط Imbria است که محصول از token/profile
+خود دریافت می‌کند، نه ایمیل و نه شماره تلفن. پاسخ موفق و تکرار همان
+درخواست ۲۰۴ است. شناسه نامرتبط یا متعلق به tenant/provider دیگر یافت
+نمی‌شود. تغییر active به true، ایجاد کاربر، جست‌وجو، فهرست، گروه، تغییر
+پروفایل و DELETE پشتیبانی نمی‌شوند؛ محصول نباید این endpoint را
+به عنوان یک SCIM server کامل معرفی کند.
+
+برای connector سازمانی که هنوز UUID محلی ندارد، endpoint نسخه‌دار
+مستقل زیر دقیقاً با sub بالادستی کار می‌کند، حتی قبل از JIT:
+
+~~~text
+POST /api/v1/enterprise/<provider-id>/deprovision
+Authorization: Bearer <protected-machine-token>
+Content-Type: application/json
+
+{"subject":"<exact OIDC sub>","eventId":"<stable unique event id>"}
+~~~
+
+این مسیر SCIM استاندارد نیست؛ bridge محدود برای سامانه lifecycle است.
+پاسخ ۲۰۴ در حالت موفق یا retry یکسان و ۴۰۹ برای شناسه رخداد با subject
+متفاوت است. هیچ ایمیل یا به‌روزرسانی داده‌های فردی قبول نمی‌شود.
+HMAC مستعار و رسید digest در DB باقی می‌مانند، حتی اگر subject هنوز
+کاربر محلی نداشته باشد؛ بنابراین JIT بعدی نمی‌تواند حساب لغوشده را
+دوباره ایجاد کند. بازفعال‌سازی دستی membership محلی نیز این tombstone
+را دور نمی‌زند. بازیابی حساب لغوشده/جابه‌جایی authority نیازمند تصمیم
+اپراتور و رویه مهاجرت جداست؛ هیچ API خودکار برای حذف tombstone وجود ندارد.
+
+### مرز تحقق
+
+لغو آنلاین Imbria برای profile، UserInfo، exchange/refresh
+و مصرف credential قدیمی authoritative است. محصولی که توکن مستقل خود
+را بدون introspection یا بررسی آنلاین Imbria می‌پذیرد، باید حداکثر عمر
+کوتاه session و سیاست fail-closed محصول را حفظ کند. ارسال logout به
+تمام RPهای پایین‌دستی یا SCIM کامل/تأیید سازگاری با IdP واقعی هنوز انجام
+نشده است. پنل «ارائه‌دهندگان هویت و اعلان» تنها وضعیت پیکربندی،
+شمارنده‌های رسید، هویت‌های مستعار و نشانی logout را (بدون secret یا
+subject خام) نشان می‌دهد، نه ادعای اتصال زنده.
+
+آزمون HTTP مصنوعی در همین fixture از کلید RSA/JWKS واقعی، OAuth
+client_credentials واقعی، درخواست SCIM، retry/همزمانی، wrong
+issuer/audience/nonce/sid/signature/expiry، حفظ توکن tenant دیگر،
+لغو access/refresh، fence نوشتن credential قدیمی، ورود دوباره بعد از
+logout، و tombstone قبل از JIT استفاده می‌کند. Native PostgreSQL
+فقط با دیتابیس fixture جداگانه با پسوند _ci اجرا می‌شود. هیچ ارائه‌دهنده، کاربر
+واقعی یا محیط Production متصل یا تغییر نکرده است.

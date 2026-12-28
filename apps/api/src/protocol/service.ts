@@ -1,3 +1,4 @@
+import { fencedCredentialWrite,validEnterpriseRecord } from "../federation/enterprise-session-fence.js";
 import { enterpriseIdentity } from "../federation/enterprise-policy.js";
 import { Injectable } from "@nestjs/common";
 import Provider, {
@@ -45,10 +46,10 @@ export class OidcService {
       ) => {
         if (model === "Client")
           throw new Error("Client registration belongs to IAM administration");
-        await db.query(
+        await fencedCredentialWrite(db,model,payload, q=>q.query(
           "INSERT INTO oidc_records(model,id,payload,expires_at) VALUES($1,$2,$3,CASE WHEN $4::integer IS NULL THEN NULL ELSE now()+$4*interval '1 second' END) ON CONFLICT(model,id) DO UPDATE SET payload=excluded.payload,expires_at=excluded.expires_at",
           [model, id, JSON.stringify(payload), expiresIn ?? null],
-        );
+        ));
       },
       find: async (id: string) => {
         if (model === "Client") {
@@ -81,20 +82,19 @@ export class OidcService {
               : {}),
           };
         }
-        return (
-          await db.query(
+        const payload=(await db.query(
             "SELECT payload FROM oidc_records WHERE model=$1 AND id=$2 AND (expires_at IS NULL OR expires_at>now())",
             [model, id],
-          )
-        )[0]?.payload;
+          ))[0]?.payload;
+        return payload&&await validEnterpriseRecord(db,model,payload)?payload:undefined;
       },
-      findByUid: async (uid: string) =>
-        (
-          await db.query(
-            "SELECT payload FROM oidc_records WHERE model=$1 AND payload->>'uid'=$2 AND (expires_at IS NULL OR expires_at>now())",
-            [model, uid],
-          )
-        )[0]?.payload,
+      findByUid: async (uid: string) => {
+        const payload=(await db.query(
+          "SELECT payload FROM oidc_records WHERE model=$1 AND payload->>'uid'=$2 AND (expires_at IS NULL OR expires_at>now())",
+          [model, uid],
+        ))[0]?.payload;
+        return payload&&await validEnterpriseRecord(db,model,payload)?payload:undefined;
+      },
       findByUserCode: async (code: string) =>
         (
           await db.query(

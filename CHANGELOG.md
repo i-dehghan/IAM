@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.0 — enterprise account lifecycle revocation
+
+- Optional protected machine deprovisioning with exact provider/tenant/resource mapping; bounded SCIM PatchOp active=false and exact upstream-subject tombstone bridge. No automatic account reactivation or access grants.
+- Subject-only signed OIDC back-channel logout with unique issuer/audience binding, strict RS256/JWKS/time/event/JTI validation, durable idempotency receipts and synchronized local credential/session revocation. SID-scoped events intentionally unsupported.
+- Persistent revocation fence and session leases, upstream auth-time and interaction-start guards; stale in-flight token/refresh writes fail closed while fresh verified authentication can resume after non-permanent logout.
+- Read-only RTL operator provider status and Persian runbook; additive schema, no real provider traffic or Production deployment.
+
 ## 0.22.0 — customer-owned enterprise identity federation
 
 - Operator-controlled per-tenant/product OIDC broker, strict trusted endpoints/issuer/JWKS/PKCE/state/nonce, explicit opt-in JIT and pseudonymous account mapping. No email-based linking or copied contact attributes.

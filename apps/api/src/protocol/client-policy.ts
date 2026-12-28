@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { Database, type Sql } from "../platform/db.js";
 import { encryptCode, decryptCode } from "../notification/service.js";
+export const protectedMachineScopes = new Set(["entitlement.fulfill","enterprise.deprovision"]);
 export const audience = (app: string) => "urn:imbria:api:" + app;
 export const createClientSecret = (id: string) => {
   const secret = randomBytes(32).toString("base64url");
@@ -31,7 +32,7 @@ export async function machinePolicy(db: Sql, id: string) {
     "SELECT code FROM permissions WHERE application_id=$1 AND code=ANY($2::text[]) ORDER BY code",
     [target.id, row.machine_scopes ?? []],
   );
-  const scopes = permitted.map((x) => String(x.code)).filter(code=>code!=="entitlement.fulfill"||row.platform_managed===true);
+  const scopes = permitted.map((x) => String(x.code)).filter(code=>!protectedMachineScopes.has(code)||(row.platform_managed===true&&row.machine_scopes?.length===1));
   if (!scopes.length) return;
   return { row, target, scopes, audience: audience(target.id) };
 }

@@ -5,9 +5,11 @@ import { IdentityModule } from "../identity/module.js";
 import { ProtocolModule } from "../protocol/module.js";
 import { GoogleController, GoogleFederation } from "./google.js";
 import { EnterpriseController, EnterpriseFederation } from "./enterprise.js";
+import { EnterpriseRevocationController } from "./revocation-controller.js";
+import { EnterpriseRevocations } from "./application/revocation-service.js";
 @Module({
   imports: [SecurityModule, PersistenceModule, IdentityModule, ProtocolModule],
-  providers: [GoogleFederation, EnterpriseFederation],
-  controllers: [GoogleController, EnterpriseController],
+  providers: [GoogleFederation, EnterpriseFederation, EnterpriseRevocations],
+  controllers: [GoogleController, EnterpriseController, EnterpriseRevocationController],
 })
 export class FederationModule {}
