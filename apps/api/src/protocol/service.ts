@@ -1,3 +1,4 @@
+import { enterpriseIdentity } from "../federation/enterprise-policy.js";
 import { Injectable } from "@nestjs/common";
 import Provider, {
   errors,
@@ -271,9 +272,10 @@ export class OidcService {
         if (client && !(await identities.allowed(id, client))) return undefined;
         const user = await identities.user(id);
         if (!user) return undefined;
+        const federated=await enterpriseIdentity(db,id);
         return {
           accountId: id,
-          claims: async () => ({
+          claims: async () => federated?({sub:id,name:"Enterprise member"}):({
             sub: id,
             name: user.name,
             ...(user.username ? { preferred_username: user.username } : {}),

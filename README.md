@@ -161,3 +161,21 @@ for email-verified organization onboarding, quotas, branding, and DNS ownership 
 ## Enterprise operations
 
 See the [operations guide (FA)](docs/ops/ENTERPRISE_FA.md) for the independent audit worker, optional non-authoritative Redis cache, safe metrics, local container topology, isolated backup/restore and production acceptance boundaries.
+
+
+## Product plans, Billing and customer-owned identities
+
+Business entitlements intersect organization/application license and individual
+ACL; they do not replace user roles. CorePlatform Billing owns invoice and
+numeric quota usage. The 0.21 release supports only verified zero-charge
+Sandbox events from a dedicated platform-managed OAuth worker, not paid
+settlement. See [Business entitlements (FA)](docs/api/BUSINESS_ENTITLEMENTS_FA.md).
+
+From 0.22, an operator can configure an enterprise-owned OIDC IdP (BYOI) for
+explicit tenant/applications, with pseudonymous local membership and optional
+JIT enrollment, no copied upstream credentials or contact profile. A customer
+that requires zero identity metadata outside its infrastructure should use the
+private data plane. See [data sovereignty](docs/architecture/DATA_SOVEREIGNTY_FA.md)
+and [enterprise federation runbook (FA)](docs/ops/ENTERPRISE_FEDERATION_FA.md).
+No actual customer IdP, production deployment or external provider traffic is
+claimed by the synthetic acceptance suite.

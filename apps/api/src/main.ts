@@ -29,6 +29,7 @@ import { SaasModule } from "./saas/module.js";
 import { DeveloperModule } from "./developer/module.js";
 import { LifecycleModule } from "./lifecycle/module.js";
 import { FederationModule } from "./federation/module.js";
+import { bindEnterpriseOnlyApplications } from "./federation/enterprise-policy.js";
 import { OperationsMetrics, MetricsController } from "./operations/metrics.js";
 import { SandboxInboxModule } from "./sandbox-inbox/module.js";
 import { inboxEnabled } from "./sandbox-inbox/policy.js";
@@ -119,6 +120,7 @@ export async function createApp() {
   });
   const db = app.get(Database);
   await db.migrate();
+  await bindEnterpriseOnlyApplications(db);
   const server = app.getHttpAdapter().getInstance() as express.Express;
   server.disable("x-powered-by");
   server.use(app.get(OperationsMetrics).middleware());

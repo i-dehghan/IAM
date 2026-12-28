@@ -19,6 +19,8 @@ import { MfaService, validMfaCode } from "../identity/mfa.js";
 import { IdentityService } from "../identity/service.js";
 import { LoginUiPolicy } from "./login-ui.js";
 import { parse } from "../platform/validation.js";
+import { Database } from "../platform/db.js";
+import { enterpriseLoginMethod } from "../federation/enterprise-policy.js";
 @Controller("interaction")
 export class InteractionController {
   constructor(
@@ -27,6 +29,7 @@ export class InteractionController {
     private loginUi: LoginUiPolicy,
     private mfa: MfaService,
     private captcha: CaptchaService,
+    private db: Database,
   ) {}
   private async details(uid: string, req: Request, res: Response) {
     try {
@@ -52,8 +55,10 @@ export class InteractionController {
     const client = await this.oidc.provider.Client.find(
       String(i.params.client_id),
     );
+    const enterprise = await enterpriseLoginMethod(this.db, String(i.params.client_id));
     return {
       uid,
+      ...enterprise,
       apiVersion: "1",
       branding: await this.loginUi.branding(String(i.params.client_id)),
       captcha: this.captcha.metadata(),
@@ -62,8 +67,8 @@ export class InteractionController {
       prompt: i.prompt.name,
       client: client?.clientName ?? String(i.params.client_id),
       scopes: String(i.params.scope ?? "").split(" "),
-      otpEnabled: i.params.client_id !== INBOX_CLIENT && config.otpMode !== "disabled",
-      googleEnabled: i.params.client_id !== INBOX_CLIENT && config.googleEnabled,
+      otpEnabled: !enterprise.enterpriseOnly && i.params.client_id !== INBOX_CLIENT && config.otpMode !== "disabled",
+      googleEnabled: !enterprise.enterpriseOnly && i.params.client_id !== INBOX_CLIENT && config.googleEnabled,
     };
   }
   @Post([":uid/password", ":uid/api/v1/password"])

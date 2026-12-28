@@ -4,9 +4,10 @@ import { PersistenceModule } from "../platform/module.js";
 import { IdentityModule } from "../identity/module.js";
 import { ProtocolModule } from "../protocol/module.js";
 import { GoogleController, GoogleFederation } from "./google.js";
+import { EnterpriseController, EnterpriseFederation } from "./enterprise.js";
 @Module({
   imports: [SecurityModule, PersistenceModule, IdentityModule, ProtocolModule],
-  providers: [GoogleFederation],
-  controllers: [GoogleController],
+  providers: [GoogleFederation, EnterpriseFederation],
+  controllers: [GoogleController, EnterpriseController],
 })
 export class FederationModule {}

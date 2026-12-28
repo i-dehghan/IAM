@@ -25,6 +25,32 @@ ALTER TABLE identities ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
 ALTER TABLE identities ADD COLUMN IF NOT EXISTS credential_changed_at timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS identities_username_idx ON identities(username) WHERE username IS NOT NULL;
 CREATE TABLE IF NOT EXISTS external_identities (issuer text NOT NULL, subject text NOT NULL, identity_id uuid NOT NULL REFERENCES identities(id), PRIMARY KEY(issuer,subject), UNIQUE(issuer,identity_id));
+-- Durable deny guard survives a missing operator file. Deliberately reserve
+-- a registered or not-yet-registered application ID; this table never grants access.
+CREATE TABLE IF NOT EXISTS enterprise_application_guards (
+  application_id text PRIMARY KEY, organization_id uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS enterprise_subjects (
+  organization_id uuid NOT NULL REFERENCES organizations(id), provider_id text NOT NULL,
+  authority text NOT NULL, subject_digest text NOT NULL,
+  identity_id uuid UNIQUE NOT NULL REFERENCES identities(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(organization_id,provider_id,authority,subject_digest)
+);
+CREATE TABLE IF NOT EXISTS enterprise_federation_transactions (
+  state_digest text PRIMARY KEY, interaction_id text NOT NULL, application_id text NOT NULL,
+  organization_id uuid NOT NULL, provider_id text NOT NULL, config_fingerprint text NOT NULL,
+  verifier text NOT NULL, nonce text NOT NULL, expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS enterprise_federation_expires_idx ON enterprise_federation_transactions(expires_at);
+CREATE TABLE IF NOT EXISTS enterprise_federation_finishes (
+  finish_digest text PRIMARY KEY, interaction_id text NOT NULL, application_id text NOT NULL,
+  organization_id uuid NOT NULL, provider_id text NOT NULL, config_fingerprint text NOT NULL,
+  identity_id uuid NOT NULL REFERENCES identities(id), expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS enterprise_federation_finish_expires_idx ON enterprise_federation_finishes(expires_at);
+
 CREATE TABLE IF NOT EXISTS federation_transactions (state text PRIMARY KEY, interaction_id text NOT NULL, verifier text NOT NULL, nonce text NOT NULL, expires_at timestamptz NOT NULL, linked_identity uuid REFERENCES identities(id), verified boolean NOT NULL DEFAULT false);
 CREATE TABLE IF NOT EXISTS sandbox_messages (id uuid PRIMARY KEY, interaction_id text NOT NULL, recipient text NOT NULL, ciphertext text NOT NULL, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS memberships (organization_id uuid REFERENCES organizations(id), identity_id uuid REFERENCES identities(id), org_admin boolean NOT NULL DEFAULT false, enabled boolean NOT NULL DEFAULT true, PRIMARY KEY(organization_id,identity_id));

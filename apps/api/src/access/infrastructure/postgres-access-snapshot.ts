@@ -9,9 +9,15 @@ export class PostgresAccessSnapshot extends AccessSnapshotPort {
   async load(subject: string, application: string): Promise<AccessSnapshot | null> {
     const [context] = await this.db.query<AccessSnapshot>(
       `WITH target AS (
-        SELECT a.id,a.organization_id,o.authorization_mode,i.name,i.username,i.email,i.email_verified_at,i.mobile
+        SELECT a.id,a.organization_id,o.authorization_mode,
+          CASE WHEN es.identity_id IS NULL THEN i.name ELSE 'Enterprise member' END AS name,
+          CASE WHEN es.identity_id IS NULL THEN i.username ELSE NULL END AS username,
+          CASE WHEN es.identity_id IS NULL THEN i.email ELSE NULL END AS email,
+          CASE WHEN es.identity_id IS NULL THEN i.email_verified_at ELSE NULL END AS email_verified_at,
+          CASE WHEN es.identity_id IS NULL THEN i.mobile ELSE NULL END AS mobile
         FROM applications a JOIN memberships m ON m.organization_id=a.organization_id AND m.identity_id=$1
         JOIN organizations o ON o.id=a.organization_id JOIN identities i ON i.id=m.identity_id
+        LEFT JOIN enterprise_subjects es ON es.identity_id=i.id
         WHERE a.id=$2 AND a.enabled AND o.enabled AND m.enabled AND i.enabled
       ), plan_policy AS (
         SELECT p.catalog_application_id,p.permission_modules

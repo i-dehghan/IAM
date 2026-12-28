@@ -112,6 +112,10 @@ jobs:
       - run: npx playwright-core install --with-deps chromium
       - run: npm run test:browser
       - run: node scripts/sandbox-inbox-browser.mjs
+      - name: Synthetic enterprise OIDC and RTL mobile login
+        run: |
+          mkdir -p browser-artifacts
+          IAM_ENTERPRISE_TEST_BROWSER=1 IAM_ENTERPRISE_BROWSER_SCREENSHOT=browser-artifacts/enterprise-login-mobile.png node --test apps/api/test/enterprise-federation.test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

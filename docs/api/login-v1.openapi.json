@@ -81,6 +81,19 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "enterprise": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["label"],
+                      "additionalProperties": false
+                    },
+                    "enterpriseOnly": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -2168,6 +2181,81 @@
                   }
                 },
                 "required": ["identityId", "code", "decision"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/interaction/{uid}/api/v1/enterprise": {
+      "post": {
+        "summary": "Begin configured enterprise OIDC federation (browser navigation required)",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "interactionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful interaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "redirect": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired interaction"
+          },
+          "401": {
+            "description": "Invalid credentials or OTP"
+          },
+          "403": {
+            "description": "Origin or application access denied"
+          },
+          "404": {
+            "description": "No enabled enterprise provider for the signed interaction"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "captchaToken": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "description": "Required when captcha.required is true. Turnstile action iam_login."
+                  }
+                },
+                "required": [],
                 "additionalProperties": false
               }
             }

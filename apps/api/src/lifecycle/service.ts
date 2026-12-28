@@ -86,6 +86,7 @@ export class AccountLifecycleService {
   }
   async invite(p: Principal, org: string, email: string) {
     await this.admin(p, org);
+    if (email.endsWith("@enterprise.invalid")) throw new BadRequestException("Enterprise identities use the organization identity provider");
     if (config.emailMode === "disabled")
       throw new ServiceUnavailableException("Email delivery is not configured");
     await this.identities.throttle("invite-admin:" + p.id, 30, 3600);
@@ -187,7 +188,7 @@ export class AccountLifecycleService {
     await this.identities.throttle("reset-ip:" + ip, 20, 300);
     await this.identities.throttle("reset-email:" + email, 3, 600);
     // Response is identical whether the account exists or delivery is disabled.
-    if (config.emailMode !== "disabled")
+    if (config.emailMode !== "disabled" && !email.endsWith("@enterprise.invalid"))
       await this.db.tx(async (q) => {
         const [u] = await q.query(
           "SELECT id,email FROM identities WHERE email=$1 AND enabled AND email_verified_at IS NOT NULL FOR UPDATE",

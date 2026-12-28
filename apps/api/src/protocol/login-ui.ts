@@ -101,7 +101,7 @@ export class LoginUiPolicy {
   cors() {
     return async (req: Request, res: Response, next: NextFunction) => {
       const m = req.path.match(
-        /^\/interaction\/([A-Za-z0-9_-]+)\/api\/v1\/(details|password|otp\/request|otp\/verify|google|consent|cancel|mfa\/verify)$/,
+        /^\/interaction\/([A-Za-z0-9_-]+)\/api\/v1\/(details|password|otp\/request|otp\/verify|google|enterprise|consent|cancel|mfa\/verify)$/,
       );
       if (!m) return next();
       const origin = req.get("origin");

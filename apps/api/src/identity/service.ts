@@ -17,6 +17,7 @@ import { config, readSecrets } from "../platform/config.js";
 import { INBOX_CLIENT, inboxEnabled } from "../sandbox-inbox/policy.js";
 import { NotificationService } from "../notification/service.js";
 import { normalizeMobile } from "./domain/mobile.js";
+import { enterpriseAccess, enterpriseIdentity } from "../federation/enterprise-policy.js";
 const scrypt = promisify(cb);
 export async function hashPassword(password: string) {
   const salt = randomBytes(16).toString("hex");
@@ -84,6 +85,8 @@ export class IdentityService {
       return false;
     const u = await this.user(id);
     if (!u) return false;
+    const external = await enterpriseAccess(this.db, id, client);
+    if (external !== undefined) return external;
     if (client === INBOX_CLIENT) return inboxEnabled() && u.platform_admin;
     if (client === "imbria-account") return true;
     if (client === "imbria-developer")
@@ -137,7 +140,7 @@ export class IdentityService {
       300,
     );
     const valid = await verifyPassword(password, u?.password_hash ?? dummy);
-    if (!valid || !u?.enabled || !(await this.allowed(u.id, client))) {
+    if (!valid || !u?.enabled || (await enterpriseIdentity(this.db, u.id)) || !(await this.allowed(u.id, client))) {
       await audit(this.db, "login.failed", null, null, null);
       throw new UnauthorizedException(
         "Invalid credentials or application access",
@@ -164,7 +167,7 @@ export class IdentityService {
     await this.throttle("otp-ip:" + ip, 20, 300);
     await this.throttle("otp-mobile:" + mobile, 1, 60);
     const u = await this.lookup(mobile);
-    if (!u?.enabled || !(await this.allowed(u.id, client))) return;
+    if (!u?.enabled || (await enterpriseIdentity(this.db, u.id)) || !(await this.allowed(u.id, client))) return;
     const code = String(randomInt(0, 1000000)).padStart(6, "0");
     const digest = this.digest(uid, code);
     if (config.otpMode === "test" && process.env.IAM_TEST_DB !== "memory")
@@ -194,6 +197,7 @@ export class IdentityService {
     if (
       !r ||
       r.digest !== this.digest(uid, code) ||
+      (await enterpriseIdentity(this.db, r.identity_id)) ||
       !(await this.allowed(r.identity_id, client))
     )
       throw new UnauthorizedException("Invalid or expired code");

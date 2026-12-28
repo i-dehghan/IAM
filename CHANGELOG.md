@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.0 — customer-owned enterprise identity federation
+
+- Operator-controlled per-tenant/product OIDC broker, strict trusted endpoints/issuer/JWKS/PKCE/state/nonce, explicit opt-in JIT and pseudonymous account mapping. No email-based linking or copied contact attributes.
+- Durable enterprise-only local-auth deny guard, tenant-restricted live membership validation, no cross-tenant SSO or privilege assignment; local password/OTP/Google blocked for federated accounts.
+- RTL login and custom renderer support, versioned API/OpenAPI and private data-plane runbook. Synthetic HTTP/native PostgreSQL and real mobile browser acceptance with isolated fixture database, no live provider call.
+
 ## 0.21.0 — zero-charge Billing fulfillment
 
 - Operator-pinned product/account and plan version binding; reserved platform-managed OAuth worker identity, seller credential rotation blocked.

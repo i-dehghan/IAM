@@ -19,6 +19,8 @@ export class AuthDiscoveryController {
       productOpenapi: config.origin + "/api/v1/auth/product-openapi.json",
       authorizationFlow: "authorization_code",
       pkce: "S256",
+      // Enterprise availability is determined per real signed interaction.
+      enterpriseFederation: "interaction-scoped",
       loginMethods: [
         "password",
         ...(config.otpMode === "disabled" ? [] : ["otp"]),

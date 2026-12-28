@@ -14,6 +14,7 @@ function showMfa() {
     "otp-verify",
     "otp-switch",
     "google",
+    "enterprise",
     "captcha",
   ].forEach((id) => ($(id).hidden = true));
   $("mfa-verify").hidden = false;
@@ -51,7 +52,7 @@ async function api(action, body) {
 }
 async function run(action, body, done) {
   if (busy) return;
-  const primary = ["password", "otp/request", "google"].includes(action);
+  const primary = ["password", "otp/request", "google", "enterprise"].includes(action);
   if (primary && captchaRequired && !captchaToken) {
     $("error").textContent = "Complete CAPTCHA first";
     return;
@@ -83,9 +84,12 @@ try {
   if (info.prompt === "login") {
     if (info.mfaRequired) showMfa();
     else {
-      $("password").hidden = false;
+      $("password").hidden = !!info.enterpriseOnly;
       $("otp-switch").hidden = !info.otpEnabled;
       $("google").hidden = !info.googleEnabled;
+      $("enterprise").hidden = !info.enterprise;
+      if (info.enterprise) $("enterprise").textContent = "Continue with " + info.enterprise.label;
+      if (info.enterpriseOnly && !info.enterprise) $("error").textContent = "Enterprise identity service unavailable. Contact your administrator.";
       await captcha(info.captcha);
     }
   } else if (info.prompt === "consent") {
@@ -120,6 +124,7 @@ $("otp-verify").addEventListener("submit", (e) => {
   run("otp/verify", { code });
 });
 $("google").onclick = () => run("google", {});
+$("enterprise").onclick = () => run("enterprise", {});
 $("accept").onclick = () => run("consent", { accept: true });
 $("decline").onclick = () => run("consent", { accept: false });
 $("cancel").onclick = () => run("cancel", {});

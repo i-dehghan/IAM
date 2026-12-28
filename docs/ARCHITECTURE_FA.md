@@ -53,3 +53,14 @@ fail-closed باشد و قراردادهای سرویس و سازگاری ترا
 نسخه اولیه با [OIDC engine](https://github.com/panva/node-oidc-provider)
 پیاده شده و توسعه پروتکل اختصاصی رد شده است. جزئیات استدلال و مراجع رسمی:
 [ADR 0001](adr/0001-service-boundaries.md).
+
+
+### BYOI / Federation سازمانی (0.22)
+
+برای سازمانی که مالک هویت خود است، Identity همچنان broker و issuer محصول
+باقی می‌ماند، نه مالک credential واقعی. مسیر OIDC به IdP مورد تأیید اپراتور
+با PKCE، state، nonce و JWKS، نگاشت مستعار Tenant-specific، JIT صریح و
+guard پایدار enterprise-only اجرا می‌شود. هیچ پیوند حساب با email یا ورود
+محلی هویت Federation وجود ندارد. این دامنه در مرز Identity/Session باقی
+می‌ماند (نه سرویس مستقلی که امکان دور زدن بررسی نشست را بدهد). جداسازی
+کامل داده در نصب Private و عدم انتقال داده خام در BYOI دو انتخاب متفاوت‌اند.

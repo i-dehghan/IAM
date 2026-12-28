@@ -1,3 +1,4 @@
+import { enterpriseIdentity } from "./enterprise-policy.js";
 import { INBOX_CLIENT } from "../sandbox-inbox/policy.js";
 import {
   Controller,
@@ -184,7 +185,7 @@ export class GoogleController {
     });
     if (!state) throw new ForbiddenException();
     const id = await this.google.consume(uid, state);
-    if (!(await this.identities.allowed(id, String(i.params.client_id))))
+    if ((await enterpriseIdentity(this.db, id)) || !(await this.identities.allowed(id, String(i.params.client_id))))
       throw new ForbiddenException();
     await audit(this.db, "login.google", id, null, String(i.params.client_id));
     if (

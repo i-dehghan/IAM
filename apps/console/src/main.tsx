@@ -208,7 +208,7 @@ function Login() {
   }, [url]);
   useEffect(() => { setShowPassword(false); }, [mode]);
   async function send(action: string, body: Row) {
-    const primary = ["password", "otp/request", "google"].includes(action);
+    const primary = ["password", "otp/request", "google", "enterprise"].includes(action);
     if (primary && data?.captcha?.required && !captchaToken) {
       setError("ابتدا چالش امنیتی را تأیید کنید.");
       return;
@@ -330,7 +330,16 @@ function Login() {
               </button>
             </>
           ) : (
-            data && (
+            data && data.enterpriseOnly && mode !== "mfa" ? (
+              <div className="enterprise-signin">
+                <div className="consent-info"><Building2 size={26} aria-hidden="true"/><p>احراز هویت توسط سرویس سازمان شما انجام می‌شود. هیچ رمز عبور یا اطلاعات تماس سازمانی در Imbria ذخیره نمی‌شود.</p></div>
+                {data.enterprise ? <>
+                  <CaptchaWidget settings={data.captcha} action="iam_login" onToken={setCaptchaToken} revision={captchaRevision} />
+                  <button type="button" disabled={busy || (data.captcha?.required && !captchaToken)}
+                    onClick={() => send("enterprise", {})}>{busy ? "در حال اتصال…" : <>ورود با <bdi>{data.enterprise.label}</bdi></>}</button>
+                </> : <Notice>سرویس هویت سازمانی در دسترس نیست. با مدیر سامانه تماس بگیرید.</Notice>}
+              </div>
+            ) : data && (
               <form onSubmit={submit} aria-busy={busy}>
                 <div className="login-method"><span className="method-icon">{mode === "otp" || mode === "code" ? <Smartphone size={21} aria-hidden="true" /> : <Fingerprint size={21} aria-hidden="true" />}</span><div><strong>{mode === "otp" ? "رمز یک‌بارمصرف" : mode === "code" ? "تأیید شماره موبایل" : mode === "mfa" ? "تأیید دومرحله‌ای" : "ورود با حساب"}</strong><small>{mode === "otp" ? "شماره‌تان را وارد کنید" : mode === "code" ? "کد ارسال‌شده را وارد کنید" : mode === "mfa" ? "از برنامه احراز هویت استفاده کنید" : "با اطلاعات هویت سازمانی خود"}</small></div></div>
                 {mode !== "code" && mode !== "mfa" && (
@@ -397,6 +406,10 @@ function Login() {
                       ? "ارسال کد"
                       : "ورود"}
                 </button>
+                {["password", "otp"].includes(mode) && data.enterprise && (
+                  <button type="button" className="secondary auth-alt" disabled={busy}
+                    onClick={() => send("enterprise", {})}>ورود با <bdi>{data.enterprise.label}</bdi></button>
+                )}
                 {mode !== "mfa" && data.googleEnabled && (
                   <button
                     type="button"
