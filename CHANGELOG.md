@@ -2,6 +2,8 @@
 
 ## 0.23.0 — enterprise account lifecycle revocation
 
+- Security lockfile follow-up: Laravel example dependency `league/commonmark` 2.11.5 → 2.12.0 (GHSA-5gh6-chcf-gvwv); single-package targeted update, unchanged Carbon 3.17.0, no audit bypass or application changes.
+
 - Optional protected machine deprovisioning with exact provider/tenant/resource mapping; bounded SCIM PatchOp active=false and exact upstream-subject tombstone bridge. No automatic account reactivation or access grants.
 - Subject-only signed OIDC back-channel logout with unique issuer/audience binding, strict RS256/JWKS/time/event/JTI validation, durable idempotency receipts and synchronized local credential/session revocation. SID-scoped events intentionally unsupported.
 - Persistent revocation fence and session leases, upstream auth-time and interaction-start guards; stale in-flight token/refresh writes fail closed while fresh verified authentication can resume after non-permanent logout.
