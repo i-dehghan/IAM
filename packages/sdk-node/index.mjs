@@ -1,3 +1,14 @@
+function validPlanContext(profile) {
+  const p = profile.planEntitlements;
+  if (!p || typeof p.required !== "boolean" || !Array.isArray(p.modules) ||
+      !p.modules.every(m=>typeof m==="string")) return false;
+  if (!p.required) return p.status==="not_required" && p.subscription===null && p.modules.length===0;
+  if (p.status==="inactive") return p.subscription===null && p.modules.length===0 && profile.permissions.length===0;
+  const s=p.subscription;
+  return p.status==="active" && p.modules.length>0 && !!s && typeof s.id==="string" && typeof s.planId==="string" &&
+    Number.isSafeInteger(s.version) && s.version>0 && typeof s.name==="string" &&
+    Number.isFinite(Date.parse(s.startsAt)) && Date.parse(s.startsAt)<=Date.now() && Date.parse(s.endsAt)>Date.now();
+}
 /** Server-side IAM client. Never import client credentials into browser bundles. */
 export class ImbriaClient {
   constructor({ issuer, clientId, clientSecret, transport = fetch }) {
@@ -87,6 +98,7 @@ export class ImbriaClient {
       !Array.isArray(profile.roles) ||
       !Array.isArray(profile.permissions) ||
       !profile.permissions.every((p) => typeof p === "string") ||
+      !validPlanContext(profile) ||
       (profile.authorizationMode === "identity_only" && (profile.roles.length > 0 || profile.permissions.length > 0))
     )
       throw Error("IAM product context mismatch");

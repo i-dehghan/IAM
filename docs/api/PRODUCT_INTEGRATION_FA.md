@@ -24,7 +24,7 @@
 
 | Scope | OIDC UserInfo | Product Profile |
 | --- | --- | --- |
-| openid | sub | issuer, subject, application, organizationId, tokenExpiresAt, roles, permissions |
+| openid | sub | issuer, subject, application, organizationId, tokenExpiresAt, roles, permissions, authorizationMode, planEntitlements |
 | profile | name, preferred_username (اگر موجود) | name, username |
 | email | email, email_verified | email, emailVerified |
 | phone | phone_number (اگر موجود), phone_number_verified | mobile, mobileVerified |
@@ -66,3 +66,16 @@ SDK هویت، برنامه، سازمان و انقضا را بررسی می‌
 مرجع ماشینی OpenAPI: `GET /api/v1/auth/product-openapi.json`.
 
 مرجع استاندارد: [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html#ScopeClaims)، [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html).
+
+
+## اشتراک سازمان و دسترسی مؤثر
+
+نسخه 0.19، کاتالوگ قیمت/ماژول مستقل از عضویت و ACL است. در صورت فعال بودن
+سیاست پلن برای application، مجوز مؤثر فقط اشتراک دو تصمیم است: ACL کاربر
+(با اولویت Deny) و ماژول مجاز در اشتراک فعال کسب‌وکار. وجود role یا خرید
+ماژول به تنهایی اجازه دسترسی نیست. پاسخ profile شامل `planEntitlements`
+و آرایه `permissions` فیلترشده است، نه ACL خام. در حالت delegated /
+identity_only، مجوز مرکزی خالی است؛ محصول باید ماژول را با
+`POST /api/v1/access/plan/check` بررسی و نتیجه را با ACL محلی خودش ترکیب
+کند. جزئیات قرارداد، دوره، لغو، نسخه ثابت و API کنترل‌پنل در
+[راهنمای Entitlements](BUSINESS_ENTITLEMENTS_FA.md).

@@ -729,6 +729,106 @@ test("OIDC, tenant isolation, sandbox OTP, invitations, recovery, MFA and CAPTCH
     const restoredProfile = await productSdk.productContext(all.tokens.access_token,{subject:member,organizationId:org});
     assert.equal(restoredProfile.authorizationMode,"centralized");
     assert.deepEqual(restoredProfile.permissions,["orders.read"]);
+    {
+    // A vendor plan and user ACL are separate policies. An ERP subscriber
+    // has its own organization/client; no vendor directory or identity sharing.
+    const subscriberOrg=randomUUID(), subscriberApp="erp-subscriber";
+    await db.query("INSERT INTO organizations(id,slug,name) VALUES($1,'erp-subscriber','ERP subscriber')",[subscriberOrg]);
+    await db.query("INSERT INTO memberships(organization_id,identity_id,org_admin) VALUES($1,$2,true),($1,$3,false)",[subscriberOrg,member,other]);
+    await db.query("INSERT INTO applications(id,organization_id,name,redirect_uris,logout_uris) VALUES($1,$2,'ERP subscriber',$3,$4)",[
+      subscriberApp,subscriberOrg,JSON.stringify([config.origin+"/"+subscriberApp+"/callback"]),JSON.stringify([config.origin])]);
+    const subRole=randomUUID(),subOtherRole=randomUUID();
+    await db.query("INSERT INTO roles(id,application_id,name) VALUES($1,$3,'operator'),($2,$3,'write-only')",[subRole,subOtherRole,subscriberApp]);
+    for(const code of ["accounting.read","warehouse.read","accounting.write","unmapped.read"])
+      await db.query("INSERT INTO permissions(application_id,code) VALUES($1,$2)",[subscriberApp,code]);
+    for(const code of ["accounting.read","warehouse.read","unmapped.read"])
+      await db.query("INSERT INTO role_permissions(role_id,application_id,code) VALUES($1,$2,$3)",[subRole,subscriberApp,code]);
+    await db.query("INSERT INTO role_permissions(role_id,application_id,code) VALUES($1,$2,'accounting.write')",[subOtherRole,subscriberApp]);
+    await db.query("INSERT INTO assignments(identity_id,role_id) VALUES($1,$2),($3,$4)",[member,subRole,other,subOtherRole]);
+    const basicSnapshot={...snapshot,modules:[snapshot.modules[0]],enabled:true,name:"Accounting only"};
+    const [narrowRes,narrow]=await developerBrowser.json(planRoot,{...basicSnapshot,code:"erp-accounting"},devToken);
+    assert.equal(narrowRes.status,201);
+    const subUserBrowser=new Browser(), subOtherBrowser=new Browser();
+    const subUser=await login(subUserBrowser,subscriberApp,"member",pass,undefined,undefined,"openid profile");
+    const subOther=await login(subOtherBrowser,subscriberApp,"other",pass,undefined,undefined,"openid profile");
+    const subToken=subUser.tokens.access_token, subOtherToken=subOther.tokens.access_token;
+    const subProfile=(token=subToken)=>subUserBrowser.json("/api/v1/profile",undefined,token);
+    const decide=(permission,token=subToken)=>subUserBrowser.json("/api/v1/access/check",{permission},token);
+    const moduleDecision=(module,token=subToken)=>subUserBrowser.json("/api/v1/access/plan/check",{module},token);
+    const operatorRoot="/api/v1/entitlement-admin/organizations/"+subscriberOrg+"/applications/"+subscriberApp;
+    const operatorToken=administrator.tokens.access_token;
+    const operator=(suffix,body,token=operatorToken)=>adminBrowser.json(operatorRoot+suffix,body,token);
+    const mapInput={catalogApplicationId:"client-a",expectedVersion:0,mappings:[
+      {permission:"accounting.read",module:"accounting"},{permission:"accounting.write",module:"accounting"},
+      {permission:"warehouse.read",module:"warehouse"}]};
+    assert.equal((await subProfile())[1].planEntitlements.status,"not_required");
+    assert.equal((await decide("warehouse.read"))[1].allowed,true);
+    assert.equal((await operator("/policy",mapInput,devToken))[0].status,403);
+    assert.equal((await operator("/policy",mapInput,subToken))[0].status,403);
+    assert.equal((await adminBrowser.json("/api/v1/entitlement-admin/organizations/"+org+"/applications/"+subscriberApp+"/policy",mapInput,operatorToken))[0].status,404);
+    assert.equal((await operator("/policy",{...mapInput,mappings:[{permission:"warehouse.read",module:"unknown"}]}))[0].status,400);
+    assert.equal((await operator("/policy",mapInput))[0].status,201);
+    assert.equal((await operator("/policy",mapInput))[0].status,409);
+    assert.equal((await decide("warehouse.read"))[1].aclAllowed,true);
+    assert.equal((await decide("warehouse.read"))[1].planAllowed,false);
+    assert.deepEqual((await subProfile())[1].permissions,[]);
+    const now=Date.now(), iso=offset=>new Date(now+offset).toISOString();
+    const license={planId:narrow.id,planVersion:1,startsAt:iso(-60000),endsAt:iso(86400000),contractReference:"synthetic-contract"};
+    assert.equal((await operator("/subscriptions",license,devToken))[0].status,403);
+    assert.equal((await operator("/subscriptions",{...license,planVersion:2}))[0].status,409);
+    assert.equal((await operator("/subscriptions",{...license,startsAt:iso(86400000),endsAt:iso(0)}))[0].status,400);
+    const [expired,expiredGrant]=await operator("/subscriptions",{...license,startsAt:iso(-172800000),endsAt:iso(-86400000),contractReference:"synthetic-expired"});
+    assert.equal(expired.status,201);assert.ok(expiredGrant.id);
+    assert.equal((await subProfile())[1].planEntitlements.status,"inactive");
+    const grants=await Promise.all([operator("/subscriptions",license),operator("/subscriptions",license)]);
+    assert.deepEqual(grants.map(([x])=>x.status).sort(),[201,409]);
+    const issued=grants.find(([x])=>x.status===201)[1];
+    const [profResponse,prof]=await subProfile();
+    assert.equal(profResponse.status,200);assert.deepEqual(prof.permissions,["accounting.read"]);
+    assert.equal(prof.planEntitlements.subscription.id,issued.id);
+    assert.deepEqual(prof.planEntitlements.modules,["accounting"]);
+    const subSdk=new ImbriaClient({issuer:config.origin+"/oidc",clientId:subscriberApp});
+    const sdkProfile=await subSdk.productContext(subToken,{subject:member,organizationId:subscriberOrg});
+    assert.deepEqual(sdkProfile.permissions,["accounting.read"]);
+    assert.equal(sdkProfile.planEntitlements.subscription.version,1);
+    const samePlanOther=(await subProfile(subOtherToken))[1];
+    assert.equal(samePlanOther.planEntitlements.subscription.id,issued.id);
+    assert.deepEqual(samePlanOther.permissions,["accounting.write"]);
+    assert.equal((await decide("accounting.read",subOtherToken))[1].aclAllowed,false);
+    assert.equal((await decide("accounting.read",subOtherToken))[1].planAllowed,true);
+    assert.equal((await decide("accounting.read",subOtherToken))[1].allowed,false);
+    assert.equal((await decide("warehouse.read"))[1].aclAllowed,true);
+    assert.equal((await decide("warehouse.read"))[1].allowed,false);
+    assert.equal((await decide("unmapped.read"))[1].allowed,false);
+    assert.equal((await decide("accounting.read"))[1].allowed,true);
+    // Explicit user deny wins even when licensed.
+    await db.query("INSERT INTO access_overrides(identity_id,application_id,code,allowed) VALUES($1,$2,'accounting.read',false)",[member,subscriberApp]);
+    assert.equal((await decide("accounting.read"))[1].allowed,false);
+    await db.query("DELETE FROM access_overrides WHERE identity_id=$1 AND application_id=$2 AND code='accounting.read'",[member,subscriberApp]);
+    assert.equal((await decide("accounting.read"))[1].allowed,true);
+    // Existing contracts stay pinned to the original immutable version
+    // even if the vendor publishes a bigger or disabled new plan.
+    const [newOffer]=await developerBrowser.json(planRoot+"/"+narrow.id+"/revisions",{...snapshot,expectedVersion:1,enabled:false},devToken);
+    assert.equal(newOffer.status,201);
+    assert.equal((await subProfile())[1].planEntitlements.subscription.version,1);
+    assert.equal((await decide("warehouse.read"))[1].allowed,false);
+    assert.equal((await operator("/subscriptions",{...license,startsAt:iso(86400000),endsAt:iso(172800000)}))[0].status,409);
+    const subMode="/api/v1/developer/organizations/"+subscriberOrg+"/authorization-mode";
+    assert.equal((await developerBrowser.json(subMode,{mode:"identity_only",expectedMode:"centralized"},devToken))[0].status,201);
+    assert.deepEqual((await subProfile())[1].permissions,[]);
+    assert.equal((await decide("accounting.read"))[1].aclAllowed,null);
+    assert.equal((await decide("accounting.read"))[1].allowed,false);
+    assert.equal((await moduleDecision("accounting"))[1].planAllowed,true);
+    assert.equal((await moduleDecision("warehouse"))[1].planAllowed,false);
+    assert.equal((await developerBrowser.json(subMode,{mode:"centralized",expectedMode:"identity_only"},devToken))[0].status,201);
+    assert.equal((await operator("/subscriptions/"+issued.id+"/revoke",{},devToken))[0].status,403);
+    assert.equal((await operator("/subscriptions/"+issued.id+"/revoke",{}))[0].status,201);
+    assert.equal((await decide("accounting.read"))[1].allowed,false);
+    assert.equal((await subProfile(subOtherToken))[1].planEntitlements.status,"inactive");
+    assert.equal((await subSdk.productContext(subToken,{subject:member,organizationId:subscriberOrg})).planEntitlements.status,"inactive");
+    assert.equal((await allBrowser.json("/api/v1/profile",undefined,all.tokens.access_token))[1].planEntitlements.status,"not_required");
+    assert.equal((await operator("",undefined))[1].subscriptions.length,2);
+    }
     const keyDenied = await apiKeyCheck(key.key, "client-a", "orders.write");
     assert.equal((await keyDenied.json()).allowed, false);
     assert.equal(

@@ -91,6 +91,7 @@ await db.query("INSERT INTO applications(id,organization_id,name,redirect_uris,l
   "tenant-other", otherOrg, "محصول سازمان دیگر",
   JSON.stringify([config.origin+"/other/callback"]), JSON.stringify([config.origin+"/other"])
 ]);
+await db.query("INSERT INTO permissions(application_id,code) VALUES('tenant-other','accounting.read')");
 const out = resolve(process.env.IAM_BROWSER_ARTIFACTS ?? "browser-artifacts");
 mkdirSync(out, { recursive: true });
 const renderer = createRenderer(config.origin);
@@ -322,7 +323,41 @@ try {
   await saveMode("identity_only");
   await portalPage.screenshot({path:join(out,"authorization-mode-mobile.png"),fullPage:true});
   await saveMode("centralized");
+  // Active vendor offer, separate from the previously disabled catalog test.
+  await portalPage.getByRole("button",{name:"پلن‌های تجاری",exact:true}).click();
+  await portalPage.getByLabel("محصول تجاری").selectOption("client-a");
+  await portalPage.getByLabel("کد پلن").fill("erp-license");
+  await portalPage.getByLabel("نام پلن").fill("پلن ویژه قرارداد");
+  await portalPage.getByLabel("قیمت (واحد خرد)").fill("100000");
+  await portalPage.getByLabel("کد ماژول 1").fill("accounting");
+  await portalPage.getByLabel("نام ماژول 1").fill("حسابداری");
+  await portalPage.getByRole("button",{name:"ثبت نسخه پلن"}).click();
+  await portalPage.getByText("پلن ویژه قرارداد · نسخه 1",{exact:true}).waitFor();
   await portalPage.close();
+  // Platform operator assigns a vendor plan to an independent subscriber.
+  await page.getByLabel("سازمان فعال").selectOption(otherOrg);
+  await page.locator(".workspace-body[aria-busy=false]").waitFor();
+  await page.getByRole("button",{name:"اشتراک و سیاست پلن",exact:true}).click();
+  await page.getByLabel("محصول سازمان مشترک").selectOption("tenant-other");
+  await page.getByLabel("کاتالوگ محصول فروشنده").selectOption("client-a");
+  await page.getByLabel("ماژول accounting.read").selectOption("accounting");
+  await page.getByRole("button",{name:"ثبت سیاست پلن",exact:true}).click();
+  await page.getByText("اعمال پلن الزامی است",{exact:true}).waitFor();
+  await page.getByLabel("پلن و نسخه").selectOption({label:"پلن ویژه قرارداد · نسخه 1 · 100000 IRR"});
+  await page.getByLabel("مرجع قرارداد").fill("browser-synthetic-contract");
+  await page.getByRole("button",{name:"ثبت مجوز قراردادی",exact:true}).click();
+  await page.getByText("پلن ویژه قرارداد · نسخه 1",{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
+  await page.screenshot({path:join(out,"entitlement-admin-mobile.png"),fullPage:true});
+  await page.getByRole("button",{name:"لغو قرارداد",exact:true}).click();
+  await page.getByRole("button",{name:"تأیید لغو",exact:true}).click();
+  await page.getByText("لغو شده",{exact:true}).waitFor();
+  await page.setViewportSize({width:1440,height:940});
+  await page.getByLabel("سازمان فعال").selectOption(org);
+  await page.locator(".workspace-body[aria-busy=false]").waitFor();
+  console.log("Browser: configured vendor catalog mapping, subscriber contract issuance and revocation verified.");
+
   console.log("Browser: both panels mobile width and delayed tenant response isolation verified.");
   console.log(
     "Browser: separate developer portal, scoped API key issuance and use verified.",

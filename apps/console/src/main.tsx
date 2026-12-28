@@ -1,3 +1,4 @@
+import { EntitlementAdminPanel } from "./entitlement-admin";
 import React, {
   useEffect,
   useRef,
@@ -1050,6 +1051,7 @@ function Console({ user }: { user: User }) {
     ["groups", "گروه‌های دسترسی", Users],
     ["applications", "محصولات و Clientها", Layers],
     ["roles", "نقش‌ها و دسترسی", KeyRound],
+    ...(me?.platformAdmin ? [["entitlements", "اشتراک و سیاست پلن", Layers] as const] : []),
     ["sessions", "نشست‌های فعال", Lock],
     ["audit", "گزارش حسابرسی", History],
     ...(providers
@@ -1091,7 +1093,12 @@ function Console({ user }: { user: User }) {
               </div>
             </>
           )}
-          <h3>مجوزهای محصول</h3>
+          {access?.planEntitlements?.required && <>
+            <h3>ماژول‌های مجاز اشتراک سازمان</h3>
+            <p>{access.planEntitlements.status === "active" ? access.planEntitlements.subscription?.name : "اشتراک فعال ندارد"}</p>
+            <div className="chips">{access.planEntitlements.modules.map((m:string)=><span key={m}>{m}</span>)}</div>
+          </>}
+          <h3>مجوزهای مؤثر محصول</h3>
           <div className="chips">
             {access?.permissions?.map((x: string) => (
               <span key={x}>{x}</span>
@@ -1564,6 +1571,7 @@ function Console({ user }: { user: User }) {
             )}
           </section>
         )}
+        {tab === "entitlements" && me?.platformAdmin && <EntitlementAdminPanel key={org} token={user.access_token} org={org} apps={apps.map(a=>({id:a.id,name:a.name,enabled:a.enabled,auth_type:a.auth_type}))}/>}
         {tab === "applications" && (
           <section className="panel">
             <h2>محصولات و Clientهای OAuth</h2>

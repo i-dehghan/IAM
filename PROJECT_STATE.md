@@ -440,3 +440,45 @@ Independent repository; no production deployment or real SMS sent.
   independent cross-framework scenarios verified only when CI completes.
   Runbooks: docs/architecture/DATA_SOVEREIGNTY_FA.md,
   docs/api/DEVELOPER_PORTAL_FA.md, docs/api/PRODUCT_PLANS_FA.md.
+
+
+## 0.19.0 — business subscriptions intersect with user-level ACL
+
+- Prior 0.18.0 exact commit 9195386 fully green on all six hosted jobs,
+  run 52254248908.
+- Three distinct boundaries: vendor commercial catalog, organization/application
+  license/subscription, user ACL. Explicit platform-operator binding to a
+  catalog, mapping registered permissions to stable module codes (version CAS),
+  issuance to subscriber tenant/application with immutable plan/version and
+  start/end, contract reference, audit and revocation. Nonoverlapping periods
+  serialized by target row lock; no org-admin self-grants, no cross-tenant
+  identity sharing or payment confirmation. Two additive tables, index/FK;
+  previously unmanaged applications retain explicit not_required behavior.
+- One database snapshot reads user active membership, roles, explicit deny,
+  subscribed plan and live period. Effective permissions = ACL intersection
+  with licensed module mapping. Absent/expired/revoked/ambiguous plan or
+  unmapped permission denies when policy is enabled; plan alone never grants
+  ACL. Profile/access/me returns separate planEntitlements; access/check
+  returns aclAllowed, planAllowed and allowed; identity_only grants no
+  central permission and exposes separate access/plan/check for local ACL.
+  Existing tokens re-evaluate immediately. Machine scopes remain separate.
+- Persian platform console manages catalog binding, mapping, contract grant and
+  revocation with confirmation. Product harness shows licensed modules and
+  effective permissions. Product OpenAPI and Node/PHP/.NET SDKs strictly
+  validate plan response, including inactive/invalid/expired state.
+- Actual build, PGlite and native PostgreSQL 17.12 5/5 suites, including cross
+  vendor/subscriber tenant, two users with distinct ACL within same plan,
+  both directions of denial, explicit deny, revoked/expired license, identity
+  only, concurrent one-success/one-conflict, immutable revision, existing
+  token re-evaluation and operator-only access. Native backup/restore 40 tables
+  exact digests; 300/300 each plain and TLS replica, isolated private data
+  planes and previous OTP/SSO/ACL scenarios passed. Real full Chromium suite
+  passed, operator granted/revoked a cross-tenant plan through UI, inspected
+  390px mobile geometry/screenshots. Independent Nest same/cross-tenant and
+  production npm audit checked. Hosted exact-revision CI pending at push.
+- No live SMS/payment, production or migration on actual customer data.
+  Operator grant is an explicit contract authorization, not settlement.
+  Remaining: actual CorePlatform Billing purchase/renewal/automatic entitlement
+  integration with approved payment/contract confirmation, configurable numeric
+  module limits if needed, target infrastructure/provider/customer pilot.
+  See docs/api/BUSINESS_ENTITLEMENTS_FA.md.

@@ -11,6 +11,79 @@
         "scheme": "bearer",
         "bearerFormat": "opaque"
       }
+    },
+    "schemas": {
+      "PlanEntitlements": {
+        "type": "object",
+        "required": [
+          "required",
+          "status",
+          "subscription",
+          "modules"
+        ],
+        "properties": {
+          "required": {
+            "type": "boolean",
+            "description": "An explicit application policy requires a live business subscription."
+          },
+          "status": {
+            "enum": [
+              "not_required",
+              "active",
+              "inactive"
+            ]
+          },
+          "subscription": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "planId",
+                  "version",
+                  "name",
+                  "startsAt",
+                  "endsAt"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "planId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            ]
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Licensed modules of the organization's active pinned plan; not user permissions."
+          }
+        }
+      }
     }
   },
   "security": [
@@ -99,7 +172,8 @@
                       "type": "array",
                       "items": {
                         "type": "string"
-                      }
+                      },
+                      "description": "Effective intersection of current centralized user ACL and organization plan policy, including explicit denies. Empty for identity_only."
                     },
                     "authorizationMode": {
                       "type": "string",
@@ -108,6 +182,9 @@
                         "identity_only"
                       ],
                       "description": "When identity_only, Imbria grants no product-user permissions; roles and permissions are empty. Product must enforce its own policy."
+                    },
+                    "planEntitlements": {
+                      "$ref": "#/components/schemas/PlanEntitlements"
                     }
                   },
                   "required": [
@@ -118,7 +195,8 @@
                     "tokenExpiresAt",
                     "roles",
                     "permissions",
-                    "authorizationMode"
+                    "authorizationMode",
+                    "planEntitlements"
                   ]
                 }
               }
@@ -178,7 +256,8 @@
                       "type": "array",
                       "items": {
                         "type": "string"
-                      }
+                      },
+                      "description": "Effective intersection of current centralized user ACL and organization plan policy, including explicit denies. Empty for identity_only."
                     },
                     "authorizationMode": {
                       "type": "string",
@@ -187,6 +266,9 @@
                         "identity_only"
                       ],
                       "description": "When identity_only, Imbria grants no product-user permissions; roles and permissions are empty. Product must enforce its own policy."
+                    },
+                    "planEntitlements": {
+                      "$ref": "#/components/schemas/PlanEntitlements"
                     }
                   },
                   "required": [
@@ -195,7 +277,8 @@
                     "organizationId",
                     "roles",
                     "permissions",
-                    "authorizationMode"
+                    "authorizationMode",
+                    "planEntitlements"
                   ]
                 }
               }
@@ -302,6 +385,187 @@
           },
           "403": {
             "description": "Not an application user or no active membership"
+          }
+        }
+      }
+    },
+    "/api/v1/access/check": {
+      "post": {
+        "summary": "Check effective application permission",
+        "description": "Centralized ACL and plan policy must both allow. aclAllowed is null in identity_only; allowed stays false. Never treat a role or plan as a grant.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "permission"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "permission": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Current decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "subject",
+                    "application",
+                    "organizationId",
+                    "authorizationMode",
+                    "planEntitlements",
+                    "aclAllowed",
+                    "planAllowed",
+                    "allowed",
+                    "roles",
+                    "permissions"
+                  ],
+                  "properties": {
+                    "subject": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "application": {
+                      "type": "string"
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "authorizationMode": {
+                      "enum": [
+                        "centralized",
+                        "identity_only"
+                      ]
+                    },
+                    "planEntitlements": {
+                      "$ref": "#/components/schemas/PlanEntitlements"
+                    },
+                    "aclAllowed": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "planAllowed": {
+                      "type": "boolean"
+                    },
+                    "allowed": {
+                      "type": "boolean"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or inactive token"
+          },
+          "403": {
+            "description": "Not an application user"
+          }
+        }
+      }
+    },
+    "/api/v1/access/plan/check": {
+      "post": {
+        "summary": "Check licensed module only",
+        "description": "This is a plan decision, NOT a user authorization decision. Delegated applications must additionally enforce their own ACL.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "module"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "module": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Current decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "subject",
+                    "application",
+                    "organizationId",
+                    "authorizationMode",
+                    "planEntitlements",
+                    "module",
+                    "planAllowed"
+                  ],
+                  "properties": {
+                    "subject": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "application": {
+                      "type": "string"
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "authorizationMode": {
+                      "enum": [
+                        "centralized",
+                        "identity_only"
+                      ]
+                    },
+                    "planEntitlements": {
+                      "$ref": "#/components/schemas/PlanEntitlements"
+                    },
+                    "module": {
+                      "type": "string"
+                    },
+                    "planAllowed": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or inactive token"
+          },
+          "403": {
+            "description": "Not an application user"
           }
         }
       }

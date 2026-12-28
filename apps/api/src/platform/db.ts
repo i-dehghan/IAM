@@ -39,6 +39,25 @@ CREATE UNIQUE INDEX IF NOT EXISTS applications_org_id_idx ON applications(organi
 CREATE TABLE IF NOT EXISTS product_plans (id uuid PRIMARY KEY, organization_id uuid NOT NULL REFERENCES organizations(id), application_id text NOT NULL, code text NOT NULL, latest_version integer NOT NULL CHECK(latest_version>0), UNIQUE(application_id,code), FOREIGN KEY(organization_id,application_id) REFERENCES applications(organization_id,id));
 CREATE TABLE IF NOT EXISTS product_plan_versions (plan_id uuid NOT NULL REFERENCES product_plans(id),version integer NOT NULL CHECK(version>0),name text NOT NULL,currency text NOT NULL CHECK(currency IN ('IRR','USD','EUR')),price_minor bigint NOT NULL CHECK(price_minor>=0 AND price_minor<=9007199254740991),billing_interval text NOT NULL CHECK(billing_interval IN ('one_time','monthly','yearly')),modules jsonb NOT NULL,enabled boolean NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(plan_id,version));
 CREATE INDEX IF NOT EXISTS product_plans_scope_idx ON product_plans(organization_id,application_id);
+CREATE UNIQUE INDEX IF NOT EXISTS product_plans_catalog_idx ON product_plans(id,application_id);
+CREATE TABLE IF NOT EXISTS application_plan_policies (
+  application_id text PRIMARY KEY, organization_id uuid NOT NULL,
+  catalog_application_id text NOT NULL REFERENCES applications(id),
+  version integer NOT NULL CHECK(version>0), permission_modules jsonb NOT NULL,
+  FOREIGN KEY(organization_id,application_id) REFERENCES applications(organization_id,id)
+);
+CREATE TABLE IF NOT EXISTS business_plan_subscriptions (
+  id uuid PRIMARY KEY, organization_id uuid NOT NULL, application_id text NOT NULL REFERENCES application_plan_policies(application_id),
+  catalog_application_id text NOT NULL, plan_id uuid NOT NULL, plan_version integer NOT NULL,
+  starts_at timestamptz NOT NULL, ends_at timestamptz NOT NULL CHECK(ends_at>starts_at),
+  contract_reference text NOT NULL, issued_by uuid NOT NULL REFERENCES identities(id), created_at timestamptz NOT NULL DEFAULT now(),
+  revoked_at timestamptz,
+  FOREIGN KEY(organization_id,application_id) REFERENCES applications(organization_id,id),
+  FOREIGN KEY(plan_id,catalog_application_id) REFERENCES product_plans(id,application_id),
+  FOREIGN KEY(plan_id,plan_version) REFERENCES product_plan_versions(plan_id,version)
+);
+CREATE INDEX IF NOT EXISTS business_plan_subscriptions_scope_idx ON business_plan_subscriptions(organization_id,application_id,starts_at,ends_at) WHERE revoked_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS roles (id uuid PRIMARY KEY, application_id text REFERENCES applications(id), name text NOT NULL, UNIQUE(application_id,name), UNIQUE(id,application_id));
 CREATE TABLE IF NOT EXISTS permissions (application_id text REFERENCES applications(id), code text NOT NULL, PRIMARY KEY(application_id,code));
 CREATE TABLE IF NOT EXISTS role_permissions (role_id uuid, application_id text, code text, PRIMARY KEY(role_id,code), FOREIGN KEY(role_id,application_id) REFERENCES roles(id,application_id), FOREIGN KEY(application_id,code) REFERENCES permissions(application_id,code));

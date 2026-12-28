@@ -50,9 +50,23 @@ class ImbriaClient
             !is_int($p['tokenExpiresAt']??null) || $p['tokenExpiresAt']<=time() ||
             !is_array($p['roles']??null) || !is_array($p['permissions']??null) ||
             !in_array($p['authorizationMode']??null, ['centralized','identity_only'], true) ||
-            ($p['authorizationMode']==='identity_only' && (count($p['roles'])>0 || count($p['permissions'])>0)))
+            ($p['authorizationMode']==='identity_only' && (count($p['roles'])>0 || count($p['permissions'])>0)) || !$this->validPlan($p))
             throw new RuntimeException('IAM product context mismatch');
         return $p;
+    }
+    private function validPlan(array $profile): bool
+    {
+        $p=$profile['planEntitlements']??null;
+        if (!is_array($p) || !is_bool($p['required']??null) || !is_array($p['modules']??null) ||
+            count(array_filter($p['modules'], 'is_string'))!==count($p['modules']) ||
+            !array_key_exists('subscription',$p)) return false;
+        if (!$p['required']) return ($p['status']??null)==='not_required' && $p['subscription']===null && count($p['modules'])===0;
+        if (($p['status']??null)==='inactive') return $p['subscription']===null && count($p['modules'])===0 && count($profile['permissions'])===0;
+        $s=$p['subscription'];
+        return ($p['status']??null)==='active' && count($p['modules'])>0 && is_array($s) && is_string($s['id']??null) && is_string($s['planId']??null) &&
+            is_int($s['version']??null) && $s['version']>0 && is_string($s['name']??null) &&
+            is_string($s['startsAt']??null) && strtotime($s['startsAt'])!==false && strtotime($s['startsAt'])<=time() &&
+            is_string($s['endsAt']??null) && strtotime($s['endsAt'])>time();
     }
     public function clientCredentials(string $resource,array $scopes): array
     {

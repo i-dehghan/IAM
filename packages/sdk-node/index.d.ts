@@ -1,3 +1,9 @@
+export interface PlanEntitlements {
+  required: boolean;
+  status: "not_required" | "active" | "inactive";
+  subscription: null | {id:string;planId:string;version:number;name:string;startsAt:string;endsAt:string};
+  modules: string[];
+}
 export interface ProductContext {
   issuer: string;
   subject: string;
@@ -5,6 +11,7 @@ export interface ProductContext {
   organizationId: string;
   tokenExpiresAt: number;
   authorizationMode: "centralized" | "identity_only";
+  planEntitlements: PlanEntitlements;
   name?: string;
   username?: string | null;
   email?: string;

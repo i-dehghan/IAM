@@ -35,6 +35,7 @@ import { OidcService } from "../protocol/service.js";
 import { decryptCode as readSandboxCode } from "../notification/service.js";
 import { LoginUiPolicy } from "../protocol/login-ui.js";
 import { config } from "../platform/config.js";
+import { planContext, planAllowsPermission, planAllowsModule, effectivePermissions, type PlanPolicy, type ActiveSubscription } from "../entitlements/policy.js";
 import {
   parse,
   uuid,
@@ -223,12 +224,28 @@ export class DirectoryService {
       )
     )
       throw new ForbiddenException("Application user token required");
-    const [context] = await this.db.query(
+    const [context] = await this.db.query<{
+      organization_id:string;
+      authorization_mode:"centralized"|"identity_only";
+      name:string; username:string|null; email:string|null; email_verified_at:string|null; mobile:string|null;
+      roles:{id:string;name:string}[]; acl_permissions:string[];
+      plan_policy:PlanPolicy|null; active_subscriptions:ActiveSubscription[];
+    }>(
       `WITH target AS (
         SELECT a.id,a.organization_id,o.authorization_mode,i.name,i.username,i.email,i.email_verified_at,i.mobile
         FROM applications a JOIN memberships m ON m.organization_id=a.organization_id AND m.identity_id=$1
         JOIN organizations o ON o.id=a.organization_id JOIN identities i ON i.id=m.identity_id
         WHERE a.id=$2 AND a.enabled AND o.enabled AND m.enabled AND i.enabled
+      ), plan_policy AS (
+        SELECT p.catalog_application_id,p.permission_modules
+        FROM application_plan_policies p JOIN target t ON t.id=p.application_id AND t.organization_id=p.organization_id
+      ), active_subscriptions AS (
+        SELECT s.id,s.plan_id,s.plan_version,v.name,v.modules,s.starts_at,s.ends_at
+        FROM business_plan_subscriptions s
+        JOIN target t ON t.id=s.application_id AND t.organization_id=s.organization_id
+        JOIN plan_policy p ON p.catalog_application_id=s.catalog_application_id
+        JOIN product_plan_versions v ON v.plan_id=s.plan_id AND v.version=s.plan_version
+        WHERE s.revoked_at IS NULL AND s.starts_at<=now() AND s.ends_at>now() AND v.enabled
       ), assigned_roles AS (
         SELECT r.id,r.name FROM assignments x JOIN roles r ON r.id=x.role_id
         JOIN target t ON t.id=r.application_id WHERE x.identity_id=$1
@@ -251,12 +268,19 @@ export class DirectoryService {
       )
       SELECT target.*,
         CASE WHEN target.authorization_mode='centralized' THEN COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name,id) FROM assigned_roles),'[]'::jsonb) ELSE '[]'::jsonb END AS roles,
-        CASE WHEN target.authorization_mode='centralized' THEN COALESCE((SELECT jsonb_agg(code ORDER BY code) FROM effective),'[]'::jsonb) ELSE '[]'::jsonb END AS permissions
+        CASE WHEN target.authorization_mode='centralized' THEN COALESCE((SELECT jsonb_agg(code ORDER BY code) FROM effective),'[]'::jsonb) ELSE '[]'::jsonb END AS acl_permissions,
+        (SELECT to_jsonb(p) FROM plan_policy p) AS plan_policy,
+        COALESCE((SELECT jsonb_agg(s) FROM active_subscriptions s),'[]'::jsonb) AS active_subscriptions
       FROM target`,
       [p.id, p.client],
     );
     if (!context) throw new ForbiddenException();
-    return context;
+    const policy = context.plan_policy as PlanPolicy | null;
+    const plan = planContext(policy, context.active_subscriptions as ActiveSubscription[]);
+    const mapping = policy?.permission_modules ?? [];
+    const mode = context.authorization_mode as "centralized" | "identity_only";
+    const acl = context.acl_permissions as string[];
+    return {...context, plan, mapping, acl, mode, permissions:effectivePermissions(mode,acl,plan,mapping)};
   }
   async permissions(p: Principal) {
     const context = await this.applicationContext(p);
@@ -264,10 +288,27 @@ export class DirectoryService {
       subject: p.id,
       application: p.client,
       organizationId: context.organization_id,
-      authorizationMode: context.authorization_mode as "centralized" | "identity_only",
+      authorizationMode: context.mode,
+      planEntitlements: context.plan,
       roles: context.roles as { id: string; name: string }[],
       permissions: context.permissions as string[],
     };
+  }
+  async accessDecision(p: Principal, permission: string) {
+    const context = await this.applicationContext(p);
+    const aclAllowed = context.mode === "centralized" ? context.acl.includes(permission) : null;
+    const planAllowed = planAllowsPermission(context.plan,context.mapping,permission);
+    return {
+      subject:p.id,application:p.client,organizationId:context.organization_id,
+      authorizationMode:context.mode,roles:context.roles,permissions:context.permissions,
+      planEntitlements:context.plan,aclAllowed,planAllowed,allowed:aclAllowed === true && planAllowed,
+    };
+  }
+  async moduleDecision(p: Principal,module: string) {
+    const context=await this.applicationContext(p);
+    return {subject:p.id,application:p.client,organizationId:context.organization_id,
+      authorizationMode:context.mode,module,planEntitlements:context.plan,
+      planAllowed:planAllowsModule(context.plan,module)};
   }
   async profile(p: Principal) {
     const context = await this.applicationContext(p);
@@ -276,7 +317,8 @@ export class DirectoryService {
       subject: p.id,
       application: p.client,
       organizationId: context.organization_id,
-      authorizationMode: context.authorization_mode as "centralized" | "identity_only",
+      authorizationMode: context.mode,
+      planEntitlements: context.plan,
       tokenExpiresAt: p.expiresAt,
       roles: context.roles as { id: string; name: string }[],
       permissions: context.permissions as string[],
@@ -692,8 +734,12 @@ export class ManagementController {
       z.object({ permission: z.string().max(80) }).strict(),
       b,
     );
-    const p = await this.directory.permissions(r.principal);
-    return { ...p, allowed: p.authorizationMode === "centralized" && p.permissions.includes(permission) };
+    return this.directory.accessDecision(r.principal,permission);
+  }
+  @Post("access/plan/check")
+  async planCheck(@Req() r:ApiRequest,@Body() b:unknown){
+    const {module}=parse(z.object({module:z.string().regex(/^[a-z][a-z0-9._-]{0,62}$/)}).strict(),b);
+    return this.directory.moduleDecision(r.principal,module);
   }
   @Get("sandbox/messages")
   async sandbox(@Req() r: ApiRequest) {

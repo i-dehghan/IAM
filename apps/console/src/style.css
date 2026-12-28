@@ -625,3 +625,16 @@ td {
 }
 .table-scroll table:has(th:nth-child(4)) { min-width:600px; }
 .table-scroll td { word-break:normal; }
+
+.entitlement-panel { display:grid; gap:1rem; }
+.entitlement-panel h2,.entitlement-panel h3 {display:flex;align-items:center;gap:.55rem;}
+.entitlement-panel > label,.entitlement-form > label {max-width:38rem;}
+.entitlement-body,.entitlement-form,.entitlement-subscriptions {display:grid;gap:1rem;}
+.entitlement-panel .entitlement-status {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.65rem;background:rgba(16,139,145,.08);padding:.9rem;border-radius:.85rem;border:1px solid rgba(16,139,145,.28);}
+.entitlement-status span,.entitlement-note {font-size:.875rem;opacity:.8;}
+.entitlement-mappings {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:.8rem;}
+.entitlement-form button {justify-self:start;}
+.entitlement-subscriptions article {border:1px solid var(--border,#d9e3eb);border-radius:.85rem;padding:1rem;display:grid;gap:.7rem;min-width:0;}
+.entitlement-subscriptions p {margin:0;overflow-wrap:anywhere;}
+.entitlement-actions {display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;}
+.entitlement-error {color:#b91c1c;} .entitlement-notice {color:#087d76;}

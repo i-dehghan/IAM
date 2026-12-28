@@ -4,7 +4,9 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.18.0 – configurable user-authorization authority, private data planes and tenant-owned commercial product catalogs. Not approved for production.**
+**0.19.0 – independent business subscription entitlements intersected with user ACL, private data planes, tenant-owned commercial catalogs. Not approved for production.**
+
+[Business subscription and effective permission guide (FA)](docs/api/BUSINESS_ENTITLEMENTS_FA.md).
 
 [Sandbox HTTPS pilot runbook (FA)](docs/ops/SANDBOX_PILOT_FA.md).
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.0 — business subscription entitlements and user ACL intersection
+
+- Separate platform-admin-owned product licensing policy, vendor catalog binding, immutable versioned business subscription periods and explicit revocation; no financial operation or self-granted upgrade.
+- Effective user permissions are the intersection of live ACL (including explicit deny) and licensed plan module mapping. Missing, expired, revoked and unmapped access deny. Existing unmanaged applications retain explicit not_required policy; identity_only offers independent module decision only.
+- Profile and access API return planEntitlements separately; access/check reports both decisions and effective result. Updated Node/.NET/PHP SDK validation and Persian admin UI.
+- Actual cross-tenant vendor/subscriber and two-user policy tests, concurrent grants, revision pinning, expiry/revocation of existing tokens, desktop/mobile browser issue and revoke. Additive migration only. Billing checkout/automatic activation follows as separate integration.
+
 ## 0.18.0 — modular customer offering and data sovereignty
 
 - Organization administrators choose centralized product ACL or identity-only SSO; explicit authorizationMode with fail-closed central checks, independent service scopes, SDK validation and audit.

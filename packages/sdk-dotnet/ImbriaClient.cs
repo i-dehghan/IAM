@@ -54,9 +54,27 @@ public class ImbriaClient(HttpClient http, string issuer, string clientId, strin
             p.GetProperty("tokenExpiresAt").GetInt64()<=DateTimeOffset.UtcNow.ToUnixTimeSeconds() ||
             p.GetProperty("roles").ValueKind!=JsonValueKind.Array || p.GetProperty("permissions").ValueKind!=JsonValueKind.Array ||
             !p.TryGetProperty("authorizationMode", out var mode) || mode.GetString() is not ("centralized" or "identity_only") ||
-            (mode.GetString()=="identity_only" && (p.GetProperty("roles").GetArrayLength()>0 || p.GetProperty("permissions").GetArrayLength()>0)))
+            (mode.GetString()=="identity_only" && (p.GetProperty("roles").GetArrayLength()>0 || p.GetProperty("permissions").GetArrayLength()>0)) || !ValidPlan(p))
             throw new InvalidOperationException("IAM product context mismatch");
         return p;
+    }
+    private static bool ValidPlan(JsonElement profile)
+    {
+        if (!profile.TryGetProperty("planEntitlements", out var p) || p.ValueKind != JsonValueKind.Object ||
+            !p.TryGetProperty("required", out var required) || required.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+            !p.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.String ||
+            !p.TryGetProperty("modules", out var modules) || modules.ValueKind != JsonValueKind.Array ||
+            modules.EnumerateArray().Any(v=>v.ValueKind!=JsonValueKind.String) ||
+            !p.TryGetProperty("subscription", out var subscription)) return false;
+        if (!required.GetBoolean()) return status.GetString()=="not_required" && subscription.ValueKind==JsonValueKind.Null && modules.GetArrayLength()==0;
+        if (status.GetString()=="inactive") return subscription.ValueKind==JsonValueKind.Null && modules.GetArrayLength()==0 && profile.GetProperty("permissions").GetArrayLength()==0;
+        return status.GetString()=="active" && modules.GetArrayLength()>0 && subscription.ValueKind==JsonValueKind.Object &&
+            subscription.TryGetProperty("id",out var id) && id.ValueKind==JsonValueKind.String &&
+            subscription.TryGetProperty("planId",out var plan) && plan.ValueKind==JsonValueKind.String &&
+            subscription.TryGetProperty("version",out var version) && version.TryGetInt32(out var v) && v>0 &&
+            subscription.TryGetProperty("name",out var name) && name.ValueKind==JsonValueKind.String &&
+            subscription.TryGetProperty("startsAt",out var start) && start.ValueKind==JsonValueKind.String && DateTimeOffset.TryParse(start.GetString(),out var begins) && begins<=DateTimeOffset.UtcNow &&
+            subscription.TryGetProperty("endsAt",out var end) && end.ValueKind==JsonValueKind.String && DateTimeOffset.TryParse(end.GetString(),out var expiry) && expiry>DateTimeOffset.UtcNow;
     }
     public Task<JsonElement> ClientCredentials(string resource, IEnumerable<string> scopes, CancellationToken ct=default)
         => Form("token_endpoint", new() { ["grant_type"]="client_credentials", ["resource"]=resource, ["scope"]=string.Join(" ",scopes) }, ct);
