@@ -313,4 +313,39 @@ logout، و tombstone قبل از JIT استفاده می‌کند. Native Postg
   [RFC 7644](https://www.rfc-editor.org/rfc/rfc7644.html)؛ این پیاده‌سازی
   عمداً subset محدود است و ادعای سازگاری کامل با تمام provisioning clientها ندارد.
   Create/Update/Group/DELETE، فعال‌سازی خودکار، downstream local-session
-  notification و اتصال واقعی IdP هنوز خارج از این مرحله‌اند.
+  notification در نسخه ۰٫۲۵ ارائه نشده است؛ نسخه ۰٫۲۶ را در ادامه ببینید. اتصال واقعی IdP همچنان خارج از محدوده است.
+
+### صندوق لغو نشست محصول (نسخه ۰٫۲۶)
+
+این قابلیت اختیاری و فقط برای lifecycle هویت Enterprise است. در تنظیم خصوصی
+provider، اپراتور برای هر محصول یک reader و resource محرمانه مستقل با
+فقط permission محافظت‌شده `enterprise.sessions.consume` و
+`platform_managed=true` می‌سازد. نمونه بدون secret:
+
+```json
+{"sessionReaders":[{"applicationId":"product-a","clientId":"product-a-session-reader","resource":"product-a-session-inbox"}]}
+```
+
+- سرور محصول پس از ورود و قبل از صادر کردن نشست محلی، با **access token همان
+  محصول** مسیر `POST /api/v1/enterprise/{provider}/products/{product}/sessions/bind`
+  را با بدنه خالی فراخوانی می‌کند. پاسخ UUID غیرقابل‌حدس binding و
+  `expiresAt` (ثانیه Unix) است. یک credential معتبر همان binding را می‌گیرد؛
+  توکن تازه binding مستقل دارد. نشست محصول نباید از expiresAt طولانی‌تر باشد.
+- worker سرور با client_credentials و audience دقیق reader resource، مسیر
+  `GET .../sessions/revocations?limit=50` (۱ تا ۱۰۰) را می‌خواند.
+  رویداد فقط `bindingId`، `type: session.revoked` و `revokedAt` دارد؛ هیچ
+  subject، ایمیل، شماره، role یا توکن ندارد. محصول فقط bindingهای خودش را می‌بیند.
+- در transaction دیتابیس محصول، **قبل** از ACK نشست‌های همان binding حذف و
+  tombstone دائم ثبت شوند. `POST .../sessions/revocations/ack` با
+  `{"ids":["<binding-uuid>"]}` پس از commit محلی؛ پاسخ 204. ACK تکراری
+  idempotent است. اگر حتی یکی از شناسه‌ها متعلق به scope دیگر یا هنوز لغو نشده
+  باشد، کل batch رد می‌شود. در صورت قطع ارتباط، صفحه دوباره دریافت می‌شود.
+- لغو مرکزی و ثبت رویداد در transaction واحد با fence مرکزی انجام می‌شوند.
+  login تازه هیچ‌گاه به علت replay رویداد binding قبلی حذف نمی‌شود.
+  این صندوق جایگزین اعتبارسنجی زنده token/ACL نیست. نمونه NestJS هنگام
+  قطعی شبکه fail-closed است و بعد از restart نشست‌های حافظه‌ای اعتبار ندارند،
+  ولی tombstone SQLite پایدار است.
+- فقط binding ثبت‌شده و منقضی‌نشده در زمان logout/deprovision رویداد دریافت
+  می‌کند. تغییر reader، رویداد قبلی را به reader دیگر منتقل نمی‌کند؛ بازگردانی
+  همان نگاشت لازم است. high availability، سیاست retention و اتصال واقعی
+  سازمان هنوز خارج از این مرحله‌اند. ارسال خارجی یا callback وجود ندارد.

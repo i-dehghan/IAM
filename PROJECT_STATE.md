@@ -1,6 +1,6 @@
 # IAM — current state
 
-Version: 0.24.0, typed modular SDK 0.2, adaptive React console, DDD Access boundaries, independent Audit/Notification receivers, dedicated Sandbox inbox. See latest section.
+Version: 0.26.0, typed modular SDK 0.4, adaptive React console, DDD Access boundaries, independent Audit/Notification receivers, dedicated Sandbox inbox. See latest section.
 Independent repository; no production deployment or real SMS sent.
 
 - Product direction: reusable SaaS IAM for unrelated companies and products.
@@ -595,3 +595,10 @@ Independent repository; no production deployment or real SMS sent.
 - Targeted Composer resolution upgraded only `egulias/email-validator` 4.0.5 → 4.0.7; both affected ranges end at 4.0.5. All other lockfile packages, dependency metadata and composer.json remain identical. No audit suppression or application, schema, policy or production change.
 - Isolated PHP 8.4.29 / Composer 2.11.4: both SDK PHP syntax checks and manifest validation passed; existing manifest metadata warnings remain. Locked no-dev install succeeded; installed and locked Composer audits both reported zero security advisories. Exact NestJS and React/Vite builds succeeded.
 - Actual independent mixed NestJS + Laravel product acceptance passed with exit 0 in same-tenant and cross-tenant modes: confidential OIDC + PKCE, same-tenant SSO versus fresh authentication for a different tenant, scoped profile/permissions, separate local SQLite rows and sessions, wrong-product rejection, local logout/re-login, state replay rejection and live denial/revocation. Synthetic fixtures only; hosted exact hotfix CI remains pending.
+
+## 0.26.0 — downstream product-local revocations
+
+- Per-product private operator reader configuration, protected machine scope, exact product/tenant/provider/authority token binding under the existing organization revocation lock. Additive table and indexes; no existing data removed. Events contain only opaque binding ID, type and UTC timestamp.
+- Unacknowledged pull pages 1–100 with atomic exact-ID ACK and durable replay. Consumer persists a local SQLite tombstone before ACK, scopes its DB and caps local session at central token expiration. A newly issued token gets a different binding; old event cannot delete fresh local sessions. Existing live central validation remains mandatory.
+- Real synthetic federation HTTP passed on PGlite and native isolated PostgreSQL (1/1 each). Three separate SQLite product stores tested: two same-tenant products and cross-tenant product; wrong-token routes, foreign atomic ACK, unprotected credentials, logout + lost ACK, restart, duplicate ACK and fresh auth preservation, permanent SCIM revoke. Nest API and example TypeScript build passed. Independent default Nest products regression (separate processes, confidential OIDC + PKCE, same-tenant SSO) passed. No provider, real user data, paid action or Production.
+- Limits: opt-in and enterprise lifecycle only, no generic push/logout callback or retroactive notifications for unbound or expired access credentials. No automatic cleanup of unacknowledged/acknowledged binding records; operator retention and high-availability consumer deployment remain future work.

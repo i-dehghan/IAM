@@ -11,6 +11,9 @@ export function createServerClient({ origin, token, transport, timeoutMs }) {
   return Object.freeze({
     ...featureModules(r, { secrets: true }),
     federation: Object.freeze({
+      bindProductSession: (provider,product,signal) => r("/api/v1/enterprise/"+s(provider)+"/products/"+s(product)+"/sessions/bind","POST",{},signal),
+      pullSessionRevocations: (provider,product,limit=50,signal) => r("/api/v1/enterprise/"+s(provider)+"/products/"+s(product)+"/sessions/revocations?limit="+encodeURIComponent(String(limit)),"GET",undefined,signal),
+      acknowledgeSessionRevocations: (provider,product,ids,signal) => r("/api/v1/enterprise/"+s(provider)+"/products/"+s(product)+"/sessions/revocations/ack","POST",{ids},signal),
       scimUser: (provider, id, signal) =>
         r(
           "/scim/v2/" + s(provider) + "/Users/" + s(id),

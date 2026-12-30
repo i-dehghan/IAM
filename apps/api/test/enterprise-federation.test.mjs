@@ -12,6 +12,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "pg";
+import { RevocationInbox } from "../../../examples/nest-product/src/revocation-inbox.ts";
 
 // A synthetic upstream IdP: real discovery, HTTP redirect and PKCE grant,
 // JWKS and asymmetric JWS. No actual provider, credentials or message send.
@@ -173,6 +174,9 @@ test(
       unprotectedReader = "enterprise-reader-unprotected-" + unique,
       resourceA = "enterprise-resource-a-" + unique,
       resourceB = "enterprise-resource-b-" + unique,
+      sessionReaderA="session-reader-a-"+unique, sessionReaderB="session-reader-b-"+unique, sessionReaderC="session-reader-c-"+unique,
+      sessionResourceA="session-resource-a-"+unique, sessionResourceB="session-resource-b-"+unique, sessionResourceC="session-resource-c-"+unique,
+      unprotectedSession="session-unprotected-"+unique,
       unprotectedMachine = "enterprise-unprotected-" + unique;
     const provider = (
       id,
@@ -197,9 +201,9 @@ test(
       clientSecret: secret,
       backchannelLogout: id === "provider-a" || id === "provider-b",
       ...(id === "provider-a"
-        ? { deprovisioner: { clientId: machineA, resource: resourceA },directoryReader:{clientId:readerA,resource:resourceA} }
+        ? { deprovisioner: { clientId: machineA, resource: resourceA },directoryReader:{clientId:readerA,resource:resourceA},sessionReaders:[{applicationId:a,clientId:sessionReaderA,resource:sessionResourceA},{applicationId:b,clientId:sessionReaderB,resource:sessionResourceB}] }
         : id === "provider-b"
-          ? { deprovisioner: { clientId: machineB, resource: resourceB },directoryReader:{clientId:readerB,resource:resourceB} }
+          ? { deprovisioner: { clientId: machineB, resource: resourceB },directoryReader:{clientId:readerB,resource:resourceB},sessionReaders:[{applicationId:c,clientId:sessionReaderC,resource:sessionResourceC}] }
           : {}),
     });
     const providers = [
@@ -349,6 +353,7 @@ test(
       for (const [resource, org] of [
         [resourceA, orgA],
         [resourceB, orgB],
+        [sessionResourceA,orgA],[sessionResourceB,orgA],[sessionResourceC,orgB],
       ]) {
         const credentials = createClientSecret(resource);
         await db.query(
@@ -356,7 +361,7 @@ test(
           [resource, org, resource, credentials.ciphertext],
         );
         await db.query(
-          "INSERT INTO permissions(application_id,code) VALUES($1,'enterprise.deprovision'),($1,'enterprise.directory.read')",
+          "INSERT INTO permissions(application_id,code) VALUES($1,'enterprise.deprovision'),($1,'enterprise.directory.read'),($1,'enterprise.sessions.consume')",
           [resource],
         );
       }
@@ -367,6 +372,10 @@ test(
         [readerA,resourceA,orgA,true,"enterprise.directory.read"],
         [readerB,resourceB,orgB,true,"enterprise.directory.read"],
         [unprotectedReader,resourceA,orgA,false,"enterprise.directory.read"],
+        [sessionReaderA,sessionResourceA,orgA,true,"enterprise.sessions.consume"],
+        [sessionReaderB,sessionResourceB,orgA,true,"enterprise.sessions.consume"],
+        [sessionReaderC,sessionResourceC,orgB,true,"enterprise.sessions.consume"],
+        [unprotectedSession,sessionResourceA,orgA,false,"enterprise.sessions.consume"],
       ]) {
         const credentials = createClientSecret(machine);
         machineSecrets.set(machine, credentials.secret);
@@ -408,6 +417,23 @@ test(
         assert.equal(r.status, 200, JSON.stringify(body));
         return body.access_token;
       }
+      const downstreamScope="enterprise.sessions.consume";
+      await machineToken(unprotectedSession,sessionResourceA,400,downstreamScope);
+      const downstreamToken=(machine,resource)=>machineToken(machine,resource,200,downstreamScope);
+      let sessionTokenA=await downstreamToken(sessionReaderA,sessionResourceA),
+        sessionTokenB=await downstreamToken(sessionReaderB,sessionResourceB),
+        sessionTokenC=await downstreamToken(sessionReaderC,sessionResourceC);
+      const {createServerClient:sessionSdk}=await import("../../../packages/sdk-node/server.mjs");
+      const sessionClient=token=>sessionSdk({origin:config.origin,token:()=>token}).federation;
+      const sessionHttp=(token,provider,product,path,body)=>fetch(config.origin+"/api/v1/enterprise/"+provider+"/products/"+product+"/sessions/"+path,{
+        method:body===undefined?"GET":"POST",headers:{authorization:"Bearer "+token,...(body===undefined?{}:{"content-type":"application/json"})},body:body===undefined?undefined:JSON.stringify(body)
+      });
+      const localScopeA=JSON.stringify([orgA,"provider-a",a,config.origin]),
+        localScopeB=JSON.stringify([orgA,"provider-a",b,config.origin]),
+        localScopeC=JSON.stringify([orgB,"provider-b",c,config.origin]);
+      let inboxA=new RevocationInbox(join(temp,"product-a.sqlite"),localScopeA);
+      const inboxB=new RevocationInbox(join(temp,"product-b.sqlite"),localScopeB),
+        inboxC=new RevocationInbox(join(temp,"product-c.sqlite"),localScopeC);
       let machineTokenA = await machineToken(machineA, resourceA);
       let machineTokenB = await machineToken(machineB, resourceB);
       await machineToken(unprotectedMachine, resourceA, 400);
@@ -631,6 +657,25 @@ test(
       assert.equal(beginCount, before + 1);
       assert.notEqual(crossProfile.subject, firstProfile.subject);
       assert.equal(crossProfile.organizationId, orgB);
+      const bindingA=await sessionClient(first.access_token).bindProductSession("provider-a",a);
+      const bindingB=await sessionClient(second.access_token).bindProductSession("provider-a",b);
+      const bindingC=await sessionClient(cross.access_token).bindProductSession("provider-b",c);
+      assert.deepEqual(await sessionClient(first.access_token).bindProductSession("provider-a",a),bindingA);
+      assert.deepEqual(Object.keys(bindingA).sort(),["bindingId","expiresAt"]);
+      assert.notEqual(bindingA.bindingId,bindingB.bindingId);
+      assert.notEqual(bindingA.bindingId,bindingC.bindingId);
+      const localA=randomUUID(),localB=randomUUID(),localC=randomUUID();
+      assert.ok(inboxA.bind(localA,bindingA,bindingA.expiresAt));
+      assert.ok(inboxB.bind(localB,bindingB,bindingB.expiresAt));
+      assert.ok(inboxC.bind(localC,bindingC,bindingC.expiresAt));
+      assert.equal((await sessionHttp(first.access_token,"provider-a",b,"bind",{})).status,403);
+      assert.equal((await sessionHttp(first.access_token,"provider-a",a,"bind",{subject:crossProfile.subject})).status,400);
+      assert.equal((await sessionHttp(first.access_token,"provider-a",a,"revocations")).status,401);
+      assert.equal((await sessionHttp(sessionTokenA,"provider-a",b,"revocations")).status,403);
+      assert.equal((await sessionHttp(sessionTokenA,"provider-b",c,"revocations")).status,403);
+      assert.equal((await sessionHttp(sessionTokenA,"provider-a",a,"revocations?limit=101")).status,400);
+      assert.deepEqual((await sessionClient(sessionTokenA).pullSessionRevocations("provider-a",a)).events,[]);
+      assert.equal((await sessionHttp(sessionTokenA,"provider-a",a,"revocations/ack",{ids:[bindingA.bindingId]})).status,403);
       // The independent directory credential sees only known pseudonymous
       // resources within the exact provider/authority/tenant mapping.
       const listA=await scimGet(readerTokenA,"provider-a","Users",{startIndex:"1",count:"1"});
@@ -1143,6 +1188,28 @@ test(
         )[0].n,
         1,
       );
+      // Each opt-in product receives only previously bound, opaque grants.
+      sessionTokenA=await downstreamToken(sessionReaderA,sessionResourceA);
+      sessionTokenB=await downstreamToken(sessionReaderB,sessionResourceB);
+      sessionTokenC=await downstreamToken(sessionReaderC,sessionResourceC);
+      const revPageA=(await sessionClient(sessionTokenA).pullSessionRevocations("provider-a",a,1)).events;
+      const revPageB=(await sessionClient(sessionTokenB).pullSessionRevocations("provider-a",b,1)).events;
+      assert.deepEqual(revPageA.map(x=>x.bindingId),[bindingA.bindingId]);
+      assert.deepEqual(revPageB.map(x=>x.bindingId),[bindingB.bindingId]);
+      assert.deepEqual(Object.keys(revPageA[0]).sort(),["bindingId","revokedAt","type"]);
+      assert.deepEqual((await sessionClient(sessionTokenC).pullSessionRevocations("provider-b",c)).events,[]);
+      assert.equal((await sessionHttp(sessionTokenA,"provider-a",a,"revocations/ack",{ids:[bindingA.bindingId,bindingB.bindingId]})).status,403);
+      assert.deepEqual((await sessionClient(sessionTokenA).pullSessionRevocations("provider-a",a,1)).events,revPageA);
+      assert.deepEqual(inboxA.apply(revPageA),[bindingA.bindingId]);
+      assert.deepEqual(inboxB.apply(revPageB),[bindingB.bindingId]);
+      assert.equal(inboxA.active(localA,bindingA.bindingId),false);
+      assert.equal(inboxB.active(localB,bindingB.bindingId),false);
+      assert.equal(inboxC.active(localC,bindingC.bindingId),true);
+      inboxA.close(); // lost ACK and process restart, local tombstone survives.
+      inboxA=new RevocationInbox(join(temp,"product-a.sqlite"),localScopeA);
+      assert.equal(inboxA.bind(randomUUID(),bindingA,bindingA.expiresAt),false);
+      assert.deepEqual((await sessionClient(sessionTokenA).pullSessionRevocations("provider-a",a,1)).events,revPageA);
+      await sessionClient(sessionTokenB).acknowledgeSessionRevocations("provider-a",b,inboxB.apply(revPageB));
       const deniedProfile = (token) =>
         fetch(config.origin + "/api/v1/profile", {
           headers: { authorization: "Bearer " + token },
@@ -1203,6 +1270,15 @@ test(
         "identical retry must ACK without revoking new session",
       );
       assert.equal((await profile(afterLogout)).subject, firstProfile.subject);
+      const freshBinding=await sessionClient(afterLogout.access_token).bindProductSession("provider-a",a),freshLocal=randomUUID();
+      assert.notEqual(freshBinding.bindingId,bindingA.bindingId);
+      assert.ok(inboxA.bind(freshLocal,freshBinding,freshBinding.expiresAt));
+      const retry=(await sessionClient(sessionTokenA).pullSessionRevocations("provider-a",a,1)).events;
+      assert.deepEqual(retry,revPageA);
+      await sessionClient(sessionTokenA).acknowledgeSessionRevocations("provider-a",a,inboxA.apply(retry));
+      await sessionClient(sessionTokenA).acknowledgeSessionRevocations("provider-a",a,inboxA.apply(retry));
+      assert.equal(inboxA.active(freshLocal,freshBinding.bindingId),true);
+      assert.deepEqual((await sessionClient(sessionTokenA).pullSessionRevocations("provider-a",a)).events,[]);
       const refreshed=await refresh(afterLogout.refresh_token,a);
       assert.equal(refreshed.status,200,await refreshed.clone().text());
       const rotated=await refreshed.json();
@@ -1285,6 +1361,12 @@ test(
       assert.equal((await refresh(rotated.refresh_token,a)).status,400);
       assert.equal((await deniedProfile(rotated.access_token)).status,401);
       assert.equal((await profile(stillCross)).subject, crossProfile.subject);
+      const deprovisionEvents=(await sessionClient(sessionTokenA).pullSessionRevocations("provider-a",a)).events;
+      assert.deepEqual(deprovisionEvents.map(x=>x.bindingId),[freshBinding.bindingId]);
+      await sessionClient(sessionTokenA).acknowledgeSessionRevocations("provider-a",a,inboxA.apply(deprovisionEvents));
+      assert.equal(inboxA.active(freshLocal,freshBinding.bindingId),false);
+      assert.equal(inboxC.active(localC,bindingC.bindingId),true);
+      inboxA.close();inboxB.close();inboxC.close();
       // Ordinary membership reenable cannot resurrect an upstream tombstone.
       await db.query(
         "UPDATE memberships SET enabled=true WHERE organization_id=$1 AND identity_id=$2",

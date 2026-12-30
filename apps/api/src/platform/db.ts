@@ -71,6 +71,16 @@ CREATE TABLE IF NOT EXISTS enterprise_session_leases (
   revoked_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS enterprise_session_identity_idx ON enterprise_session_leases(identity_id);
+CREATE TABLE IF NOT EXISTS enterprise_product_sessions (
+ id uuid PRIMARY KEY, organization_id uuid NOT NULL REFERENCES organizations(id), provider_id text NOT NULL,
+ authority text NOT NULL, application_id text NOT NULL, reader_client_id text NOT NULL, reader_resource text NOT NULL,
+ identity_id uuid NOT NULL REFERENCES identities(id), credential_digest text NOT NULL,
+ expires_at timestamptz NOT NULL, revoked_at timestamptz, acknowledged_at timestamptz,
+ UNIQUE(organization_id,provider_id,authority,application_id,credential_digest),
+ CHECK(acknowledged_at IS NULL OR revoked_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS enterprise_product_session_identity_idx ON enterprise_product_sessions(organization_id,provider_id,authority,identity_id);
+CREATE INDEX IF NOT EXISTS enterprise_product_session_pending_idx ON enterprise_product_sessions(organization_id,provider_id,authority,application_id,reader_client_id,reader_resource,revoked_at,id) WHERE acknowledged_at IS NULL AND revoked_at IS NOT NULL;
 
 
 CREATE TABLE IF NOT EXISTS federation_transactions (state text PRIMARY KEY, interaction_id text NOT NULL, verifier text NOT NULL, nonce text NOT NULL, expires_at timestamptz NOT NULL, linked_identity uuid REFERENCES identities(id), verified boolean NOT NULL DEFAULT false);

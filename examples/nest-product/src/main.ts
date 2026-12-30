@@ -24,6 +24,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { ImbriaClient, type ProductContext } from "@imbria/client";
 import { createServerClient, ImbriaError } from "@imbria/client/server";
+import {RevocationInbox,validBinding} from "./revocation-inbox.js";
 
 function required(key: string) {
   const value = process.env[key];
@@ -70,6 +71,11 @@ if (!scope.split(" ").includes("openid"))
 const permission = required("PRODUCT_PERMISSION");
 const dbPath = resolve(required("PRODUCT_DB_PATH"));
 mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
+const downstreamFields=["IMBRIA_DOWNSTREAM_PROVIDER","IMBRIA_DOWNSTREAM_CLIENT_ID","IMBRIA_DOWNSTREAM_CLIENT_SECRET","IMBRIA_DOWNSTREAM_RESOURCE"];
+const downstream=downstreamFields.some(key=>process.env[key])
+  ? {provider:required(downstreamFields[0]),clientId:required(downstreamFields[1]),secret:required(downstreamFields[2]),resource:required(downstreamFields[3])}
+  : undefined;
+if(downstream&&[downstream.provider,downstream.clientId,downstream.resource].some(v=>!/^[a-z][a-z0-9-]{2,62}$/.test(v)))throw new Error("Invalid downstream scope");
 const secure = productOrigin.protocol === "https:";
 const cookiePrefix = (secure ? "__Host-" : "") + clientId;
 const sessionCookie = cookiePrefix + "-session";
@@ -143,10 +149,11 @@ type Session = {
   localId: string;
   subject: string;
   accessToken: string;
+  bindingId?:string;
   expiresAt: number;
 };
 @Injectable()
-class ProductAuth {
+class ProductAuth implements OnModuleDestroy {
   private config?: Promise<oidc.Configuration>;
   private pending = new Map<string, LoginState>();
   private sessions = new Map<string, Session>();
@@ -155,7 +162,35 @@ class ProductAuth {
     clientId,
     clientSecret,
   });
-  constructor(private users: LocalUsers) {}
+  private inbox?:RevocationInbox;
+  private pump?:ReturnType<typeof setInterval>;
+  private pumping?:Promise<void>;
+  constructor(private users: LocalUsers) {
+    if(downstream){
+      this.inbox=new RevocationInbox(dbPath,JSON.stringify([issuer.href,organizationId,clientId,downstream.provider]));
+      this.pump=setInterval(()=>{if(!this.pumping)this.pumping=this.pollRevocations().catch(()=>{}).finally(()=>{this.pumping=undefined;});},10000);
+      this.pump.unref();
+    }
+  }
+  private async pollRevocations(){
+    if(!this.inbox||!downstream)return;
+    const machine=new ImbriaClient({issuer:issuer.href.replace(/\/$/,""),clientId:downstream.clientId,clientSecret:downstream.secret});
+    const {access_token}=await machine.clientCredentials("urn:imbria:api:"+downstream.resource,["enterprise.sessions.consume"]);
+    const consumer=createServerClient({origin:issuer.origin,token:()=>access_token}).federation;
+    // At most ten bounded pages per cycle. Never acknowledge before durable local commit.
+    for(let i=0;i<10;i++){
+      const {events}=await consumer.pullSessionRevocations(downstream.provider,clientId);
+      if(!events.length)return;
+      const ids=this.inbox.apply(events),revoked=new Set(ids);
+      for(const [id,session] of this.sessions)if(session.bindingId&&revoked.has(session.bindingId))this.sessions.delete(id);
+      await consumer.acknowledgeSessionRevocations(downstream.provider,clientId,ids);
+    }
+  }
+  async onModuleDestroy(){
+    if(this.pump)clearInterval(this.pump);
+    await this.pumping;
+    this.inbox?.close();
+  }
   private async discovery() {
     return (this.config ??= oidc
       .discovery(
@@ -275,10 +310,13 @@ class ProductAuth {
       this.prune(this.sessions);
       if (this.sessions.size >= MAX_SESSIONS || expiresAt <= now())
         throw new Error("Cannot issue local session");
+      const binding=downstream?await createServerClient({origin:issuer.origin,token:()=>t.access_token}).federation.bindProductSession(downstream.provider,clientId):undefined;
+      if(downstream&&(!binding||!validBinding(binding)||!this.inbox?.bind(jti,binding,expiresAt)))throw new Error("Session binding unavailable");
       this.sessions.set(jti, {
         localId,
         subject: claims.sub,
         accessToken: t.access_token,
+        bindingId:binding?.bindingId,
         expiresAt,
       });
       res.cookie(sessionCookie, token, {
@@ -306,7 +344,8 @@ class ProductAuth {
         !session ||
         session.expiresAt <= now() ||
         session.localId !== payload.sub ||
-        session.expiresAt !== payload.exp
+        session.expiresAt !== payload.exp ||
+        (this.inbox&&(!session.bindingId||!this.inbox.active(payload.jti!,session.bindingId)))
       )
         throw new Error("Invalid local session");
       return { id: payload.jti!, session };
@@ -318,6 +357,7 @@ class ProductAuth {
     try {
       const current = await this.session(req);
       this.sessions.delete(current.id);
+      this.inbox?.end(current.id);
     } catch {}
     res.clearCookie(sessionCookie, cookieOptions);
   }
@@ -358,7 +398,7 @@ class ProductAuth {
         subject: session.subject,
         organizationId,
       });
-      if (session.expiresAt <= now() || this.sessions.get(id) !== session)
+      if (session.expiresAt <= now() || this.sessions.get(id) !== session || (this.inbox&&(!session.bindingId||!this.inbox.active(id,session.bindingId))))
         throw new Error("Session ended");
       return {
         localUserId: session.localId,
@@ -367,6 +407,7 @@ class ProductAuth {
       };
     } catch {
       this.sessions.delete(id);
+      this.inbox?.end(id);
       throw new UnauthorizedException("Central identity no longer valid");
     }
   }

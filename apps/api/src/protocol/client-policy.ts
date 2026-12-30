@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { Database, type Sql } from "../platform/db.js";
 import { encryptCode, decryptCode } from "../notification/service.js";
-export const protectedMachineScopes = new Set(["entitlement.fulfill","enterprise.deprovision","enterprise.directory.read"]);
+export const protectedMachineScopes = new Set(["entitlement.fulfill","enterprise.deprovision","enterprise.directory.read","enterprise.sessions.consume"]);
 export const audience = (app: string) => "urn:imbria:api:" + app;
 export const createClientSecret = (id: string) => {
   const secret = randomBytes(32).toString("base64url");

@@ -1,6 +1,8 @@
 import type { BffClient, TransportOptions, IssuedApiKey } from "./features.js";
 export { ImbriaClient, checkApiKey } from "./index.js";
 export { ImbriaError } from "./transport.js";
+export interface ProductSessionBinding { bindingId:string; expiresAt:number; }
+export interface ProductSessionRevocation { bindingId:string; type:"session.revoked"; revokedAt:string; }
 export interface ScimUser {
   schemas: string[];
   id: string;
@@ -121,6 +123,9 @@ export interface ServerClient extends BffClient {
     ): Promise<{ id: string; clientSecret: string }>;
   };
   federation: {
+    bindProductSession(provider:string, product:string, signal?:AbortSignal):Promise<ProductSessionBinding>;
+    pullSessionRevocations(provider:string, product:string, limit?:number, signal?:AbortSignal):Promise<{events:ProductSessionRevocation[]}>;
+    acknowledgeSessionRevocations(provider:string, product:string, ids:string[], signal?:AbortSignal):Promise<void>;
     scimUser(
       provider: string,
       id: string,

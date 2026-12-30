@@ -16,6 +16,7 @@ import {
 import { DEPROVISION_SCOPE } from "../domain/revocation.js";
 import { verifyEnterpriseLogout } from "../infrastructure/logout-validator.js";
 import { assertProtectedEnterpriseMachine, type EnterpriseMachine as Machine } from "../infrastructure/protected-machine.js";
+import { revokeProductBindings } from "../infrastructure/postgres-product-sessions.js";
 type Kind = "logout" | "scim" | "deprovision";
 const digest = (v: string) => createHash("sha256").update(v).digest("hex");
 @Injectable()
@@ -78,6 +79,7 @@ export class EnterpriseRevocations {
       );
       if (subject) {
         const id = subject.identity_id;
+        await revokeProductBindings(q,p,id);
         if (kind !== "logout")
           await q.query(
             "UPDATE memberships SET enabled=false WHERE organization_id=$1 AND identity_id=$2",

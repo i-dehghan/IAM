@@ -4,7 +4,7 @@ A standalone, multi-organization identity platform using NestJS, React,
 TypeScript, PostgreSQL, OpenID Connect and OAuth 2.0. One identity across
 applications with separate organization and application permissions.
 
-**0.20.0 – independently deployable Audit and Notification services, DDD Access boundaries, professional RTL console and dedicated development SMS inbox. Not approved for production.**
+**0.26.0 – opt-in product session revocation inboxes, enterprise federation and privacy-preserving SCIM directory, independently deployable Audit and Notification services. Not approved for production.**
 
 [DDD and microservice architecture (FA)](docs/architecture/DDD_MICROSERVICES_FA.md) · [Component handoff](deploy/components/README.md) · [Independent Sandbox SMS inbox (FA)](docs/ops/SANDBOX_SMS_INBOX_FA.md).
 

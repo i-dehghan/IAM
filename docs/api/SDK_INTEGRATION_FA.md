@@ -50,3 +50,13 @@ const profile = useImbriaQuery((sdk, signal)=>sdk.identity.profile(signal),"prof
 `scimServiceProviderConfig(provider)` قابلیت‌های محدود سرور را گزارش می‌دهد؛ scimResourceTypes، scimUserResourceType، scimSchemas و scimUserSchema نیز متادیتای همین subset را می‌دهند.
 برای لغو دسترسی از credential جداگانه `enterprise.deprovision` استفاده شود.
 این قابلیت در React/BFF عمومی عمداً exposed نیست؛ فقط سرور دارای مجوز، نه مرورگر.
+
+### صندوق نشست محصول (SDK 0.4.0، فقط سرور)
+`createServerClient` با توکن کاربر همان محصول:
+`federation.bindProductSession(provider, product)` برای ثبت نشست غیرقابل تعمیم.
+با credential محافظت‌شده reader همان محصول، از
+`federation.pullSessionRevocations(provider, product, 50)` و
+`federation.acknowledgeSessionRevocations(provider, product, ids)` استفاده کنید.
+ابتدا حذف دقیق نشست و tombstone را در transaction محلی commit کنید و سپس ACK.
+نمونه SQLite و restart در `examples/nest-product`؛ API در React/BFF عمومی exposed
+نیست. توکن و secret فقط در سرور و live validation همچنان اجباری.

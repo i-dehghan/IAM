@@ -11,6 +11,9 @@ import { EnterpriseDirectory } from "./application/scim-directory.js";
 import { EnterpriseDirectoryPort } from "./application/scim-directory-port.js";
 import { PostgresEnterpriseDirectory } from "./infrastructure/postgres-scim-directory.js";
 import { ScimDirectoryController } from "./scim-directory-controller.js";
+import { ProductSessionsController } from "./product-sessions-controller.js";
+import { ProductSessionPort } from "./application/product-session-port.js";
+import { PostgresProductSessions } from "./infrastructure/postgres-product-sessions.js";
 @Module({
   imports: [SecurityModule, PersistenceModule, IdentityModule, ProtocolModule],
   providers: [
@@ -18,6 +21,7 @@ import { ScimDirectoryController } from "./scim-directory-controller.js";
     EnterpriseFederation,
     EnterpriseRevocations,
     EnterpriseDirectory,
+    {provide:ProductSessionPort,useClass:PostgresProductSessions},
     { provide: EnterpriseDirectoryPort, useClass: PostgresEnterpriseDirectory },
   ],
   controllers: [
@@ -25,6 +29,7 @@ import { ScimDirectoryController } from "./scim-directory-controller.js";
     EnterpriseController,
     EnterpriseRevocationController,
     ScimDirectoryController,
+    ProductSessionsController,
   ],
 })
 export class FederationModule {}

@@ -18,6 +18,7 @@ const definition = z
     allowJitProvisioning: z.boolean(),
     backchannelLogout: z.boolean().optional().default(false),
     deprovisioner: z.object({ clientId: id, resource: id }).strict().optional(),
+    sessionReaders: z.array(z.object({applicationId:id,clientId:id,resource:id}).strict()).max(100).default([]),
     directoryReader: z.object({ clientId: id, resource: id }).strict().optional(),
     issuer: url,
     discoveryUrl: url,
@@ -99,7 +100,7 @@ export function parseEnterpriseDefinitions(raw: unknown) {
   const { subjectKey, providers } = parsed.data;
   const ids = new Set<string>(),
     apps = new Set<string>(),
-    machines = new Set<string>();
+    machines = new Set<string>(), sessionResources=new Set<string>(), sessionClients=new Set<string>();
   const entries = providers.map((p) => {
     const issuer = exactUrl(p.issuer, true);
     for (const endpoint of [
@@ -134,7 +135,13 @@ export function parseEnterpriseDefinitions(raw: unknown) {
       );
     // A read credential is independently pinned: an existing deprovisioner
     // must not implicitly gain directory visibility or share its client ID.
-    for (const binding of [p.deprovisioner,p.directoryReader]) {
+    const readerApps=new Set<string>();
+    for(const reader of p.sessionReaders){
+      if(!p.applicationIds.includes(reader.applicationId)||readerApps.has(reader.applicationId)||sessionResources.has(reader.resource))
+        throw new Error("Invalid enterprise product session reader");
+      readerApps.add(reader.applicationId);sessionResources.add(reader.resource);sessionClients.add(reader.clientId);
+    }
+    for (const binding of [p.deprovisioner,p.directoryReader,...p.sessionReaders]) {
       if (!binding) continue;
       if (
         binding.clientId === binding.resource ||
@@ -163,6 +170,9 @@ export function parseEnterpriseDefinitions(raw: unknown) {
       .digest("hex");
     return { ...p, authority };
   });
+  if([...sessionResources].some(r=>apps.has(r)||machines.has(r))||[...sessionClients].some(r=>apps.has(r))||
+    entries.some(p=>[p.deprovisioner,p.directoryReader].some(b=>b&&sessionResources.has(b.resource))))
+      throw new Error("Enterprise session reader resources must be dedicated");
   return { entries, subjectKey };
 }
 

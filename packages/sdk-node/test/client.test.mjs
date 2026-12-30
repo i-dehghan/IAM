@@ -147,3 +147,21 @@ test("expanded user/group/application/contract and account feature routes remain
       "/imbria-bff/api/v1/entitlement-admin/organizations/org/applications/app",
   );
 });
+
+test("downstream session binding and machine inbox are server only",async()=>{
+ const calls=[],bindingId="fbd75bd0-84ab-4f20-8c82-bf75e6f4a54c";
+ const server=createServerClient({origin,token:()=>"server_fixture",transport:async(url,init)=>{
+   calls.push({url,init});
+   if(url.endsWith("/ack"))return new Response(null,{status:204});
+   if(url.includes("/revocations"))return json({events:[{bindingId,type:"session.revoked",revokedAt:"2026-01-01T00:00:00.000Z"}]});
+   return json({bindingId,expiresAt:2000000000});
+ }});
+ assert.equal((await server.federation.bindProductSession("provider","product")).bindingId,bindingId);
+ assert.equal((await server.federation.pullSessionRevocations("provider","product",1)).events[0].bindingId,bindingId);
+ await server.federation.acknowledgeSessionRevocations("provider","product",[bindingId]);
+ assert.deepEqual(calls.map(x=>x.url),["/bind","/revocations?limit=1","/revocations/ack"].map(path=>origin+"/api/v1/enterprise/provider/products/product/sessions"+path));
+ assert.deepEqual(JSON.parse(calls[2].init.body),{ids:[bindingId]});
+ assert.ok(calls.every(x=>x.init.headers.authorization==="Bearer server_fixture"&&x.init.redirect==="error"));
+ const browser=createBffClient({origin,csrfToken:()=>"fixture",transport:async()=>json({})});
+ assert.equal(browser.federation,undefined);
+});

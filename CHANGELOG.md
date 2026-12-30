@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.0 — downstream product-local revocations
+
+- Operator opt-in per enterprise provider/product, independently protected OAuth scope. Exact opaque access-token binding with issuer-side expiry; no subject or personal data in events.
+- Transactional durable pending/ACK, atomic cross-product denial, replay-safe SQLite product consumer with receipt-before-ACK, server-only SDK 0.4.0. No external delivery or Production deployment.
+
 ## 0.25.0 — privacy-preserving SCIM directory
 
 - Security-only Laravel example lock update: `egulias/email-validator` 4.0.5 → 4.0.7 (GHSA-gqww-hx7q-rvqm and GHSA-8fc8-4g95-gg3h); no other dependency, application or policy change and no audit suppression.

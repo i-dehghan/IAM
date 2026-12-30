@@ -37,3 +37,22 @@ npm start
 این نمونه آموزشی قابل اجرا با معماری سرور محصول است، نه نسخه آماده انتشار محصول. برای تولید باید state/session store مشترک چندنسخه‌ای با انقضا، مدیریت/چرخش کلید، کنترل سوءاستفاده و محافظت CSRF، TLS، policy retention، DB پایدار، سامانه پایش و تست امنیتی تهیه شود. نمونه refresh مرکزی ندارد، با اتمام نشست ورود مجدد استاندارد انجام می‌شود. عملیات با عدم دسترسی به Imbria متوقف می‌شود. برای لاگ و داده واقعی، حداقل‌سازی، عدم ثبت توکن و سیاست نگهداری الزامی است. خروج، فقط محلی است؛ لغو از Imbria با درخواست تازه اعتبارسنجی می‌شود.
 
 مرجع قرارداد: [راهنمای محصول](../../docs/api/PRODUCT_INTEGRATION_FA.md).
+
+## صندوق اختیاری downstream revocation
+برای محصول Enterprise، در محیط سرور (نه مرورگر) تمام این چهار تنظیم را
+اضافه کنید؛ اگر هیچ‌کدام وجود نداشته باشد رفتار قبلی حفظ می‌شود:
+
+```
+IMBRIA_DOWNSTREAM_PROVIDER=<provider-id>
+IMBRIA_DOWNSTREAM_CLIENT_ID=<protected-reader-client-id>
+IMBRIA_DOWNSTREAM_CLIENT_SECRET=<mounted-secret>
+IMBRIA_DOWNSTREAM_RESOURCE=<reader-resource-id>
+```
+
+تنظیم خصوصی provider و permission محافظت‌شده در راهنمای Enterprise. نمونه
+پس از احراز هویت، binding توکن همان محصول را ثبت می‌کند و پیش از صدور JWT
+محلی در SQLite ذخیره می‌کند؛ worker هر ۱۰ ثانیه حداکثر ۱۰ صفحه ۵۰تایی
+را می‌خواند، حذف نشست و tombstone را commit می‌کند و سپس ACK می‌دهد.
+در زمان قطعی مسیر اصلی live check همچنان fail-closed است. نشست‌های RAM
+بعد از restart خودکار معتبر نمی‌شوند و receipt SQLite باقی می‌ماند.
+هیچ token و subject در صندوق SQLite نگهداری نمی‌شود.
