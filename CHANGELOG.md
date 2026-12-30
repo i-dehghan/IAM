@@ -2,6 +2,8 @@
 
 ## 0.25.0 — privacy-preserving SCIM directory
 
+- Security-only Laravel example lock update: `egulias/email-validator` 4.0.5 → 4.0.7 (GHSA-gqww-hx7q-rvqm and GHSA-8fc8-4g95-gg3h); no other dependency, application or policy change and no audit suppression.
+
 - Added explicitly operator-pinned read-only SCIM directory machine scope, independent of the existing permanent-deprovision authority. Bounded pseudonymous User list/detail/filter and service capability discovery; tenant/provider/authority and live credentials verified transactionally. No upstream identifiers/contact attributes, no reactivation or automatic grant.
 - Pure directory policy, application port and PostgreSQL adapter; server-only SDK 0.3.0 methods and redacted operator status. Existing consent/logout behavior and schema remain unchanged.
 
