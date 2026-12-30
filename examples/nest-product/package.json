@@ -11,7 +11,7 @@
     "start": "node --env-file-if-exists=.env dist/main.js"
   },
   "dependencies": {
-    "@imbria/client": "0.2.0",
+    "@imbria/client": "0.3.0",
     "@nestjs/common": "^11.1.0",
     "@nestjs/core": "^11.1.0",
     "@nestjs/platform-express": "^11.1.0",

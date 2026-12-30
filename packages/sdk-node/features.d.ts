@@ -147,6 +147,7 @@ export interface ProviderStatus {
       allowJitProvisioning: boolean;
       logoutConfigured: boolean;
       deprovisionConfigured: boolean;
+      directoryReadConfigured: boolean;
       linked: number;
       deprovisioned: number;
       logoutReceipts: number;

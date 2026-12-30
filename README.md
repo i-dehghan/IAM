@@ -177,5 +177,12 @@ JIT enrollment, no copied upstream credentials or contact profile. A customer
 that requires zero identity metadata outside its infrastructure should use the
 private data plane. See [data sovereignty](docs/architecture/DATA_SOVEREIGNTY_FA.md)
 and [enterprise federation runbook (FA)](docs/ops/ENTERPRISE_FEDERATION_FA.md).
+Version 0.25 adds an operator-pinned read-only SCIM directory for existing
+pseudonymous enterprise accounts, using a distinct protected OAuth machine
+scope. It supports bounded list/detail, exact local-ID or active-state filters,
+and capability discovery. The separate active=false deprovision authority
+does not implicitly gain directory read access. No create/reactivation or
+upstream profile synchronization. The Node SDK provides server-only methods.
+
 No actual customer IdP, production deployment or external provider traffic is
 claimed by the synthetic acceptance suite.

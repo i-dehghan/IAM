@@ -1939,6 +1939,7 @@ function Console({ user }: { user: User }) {
                     <span className="badge">{p.mode==="enterprise_only"?"فقط ورود سازمانی":"ورود ترکیبی"}</span>
                     <span className={"badge "+(p.logoutConfigured?"good":"")}>خروج مرکزی: {p.logoutConfigured?"پیکربندی‌شده":"خاموش"}</span>
                     <span className={"badge "+(p.deprovisionConfigured?"good":"")}>لغو عضویت: {p.deprovisionConfigured?"پیکربندی‌شده":"خاموش"}</span>
+                    <span className={"badge "+(p.directoryReadConfigured?"good":"")}>دایرکتوری SCIM: {p.directoryReadConfigured?"پیکربندی‌شده":"خاموش"}</span>
                   </div>
                   <dl><div><dt>هویت‌های متصل</dt><dd>{p.linked}</dd></div><div><dt>لغو دائمی</dt><dd>{p.deprovisioned}</dd></div><div><dt>رخداد خروج</dt><dd>{p.logoutReceipts}</dd></div><div><dt>رخداد لغو دسترسی</dt><dd>{p.deprovisionReceipts}</dd></div></dl>
                   {p.logoutUri&&<p className="enterprise-ops-uri"><small>نشانی ثبت خروج مرکزی (فقط subject)</small><code dir="ltr">{p.logoutUri}</code></p>}

@@ -168,6 +168,9 @@ test(
       nojit = "enterprise-n-" + unique,
       machineA = "enterprise-machine-a-" + unique,
       machineB = "enterprise-machine-b-" + unique,
+      readerA = "enterprise-reader-a-" + unique,
+      readerB = "enterprise-reader-b-" + unique,
+      unprotectedReader = "enterprise-reader-unprotected-" + unique,
       resourceA = "enterprise-resource-a-" + unique,
       resourceB = "enterprise-resource-b-" + unique,
       unprotectedMachine = "enterprise-unprotected-" + unique;
@@ -194,9 +197,9 @@ test(
       clientSecret: secret,
       backchannelLogout: id === "provider-a" || id === "provider-b",
       ...(id === "provider-a"
-        ? { deprovisioner: { clientId: machineA, resource: resourceA } }
+        ? { deprovisioner: { clientId: machineA, resource: resourceA },directoryReader:{clientId:readerA,resource:resourceA} }
         : id === "provider-b"
-          ? { deprovisioner: { clientId: machineB, resource: resourceB } }
+          ? { deprovisioner: { clientId: machineB, resource: resourceB },directoryReader:{clientId:readerB,resource:resourceB} }
           : {}),
     });
     const providers = [
@@ -289,6 +292,10 @@ test(
           ],
         }),
       );
+      assert.throws(()=>parseEnterpriseDefinitions({...configuration,
+        providers:[{...providers[0],directoryReader:providers[0].deprovisioner}]}));
+      assert.throws(()=>parseEnterpriseDefinitions({...configuration,
+        providers:[providers[0],{...providers[1],directoryReader:providers[0].directoryReader}]}));
       provisionSecrets();
       const { createApp } = await import("../dist/main.js"),
         { Database } = await import("../dist/platform/db.js");
@@ -349,14 +356,17 @@ test(
           [resource, org, resource, credentials.ciphertext],
         );
         await db.query(
-          "INSERT INTO permissions(application_id,code) VALUES($1,'enterprise.deprovision')",
+          "INSERT INTO permissions(application_id,code) VALUES($1,'enterprise.deprovision'),($1,'enterprise.directory.read')",
           [resource],
         );
       }
-      for (const [machine, resource, org, protectedFlag] of [
+      for (const [machine, resource, org, protectedFlag,scopeCode="enterprise.deprovision"] of [
         [machineA, resourceA, orgA, true],
         [machineB, resourceB, orgB, true],
         [unprotectedMachine, resourceA, orgA, false],
+        [readerA,resourceA,orgA,true,"enterprise.directory.read"],
+        [readerB,resourceB,orgB,true,"enterprise.directory.read"],
+        [unprotectedReader,resourceA,orgA,false,"enterprise.directory.read"],
       ]) {
         const credentials = createClientSecret(machine);
         machineSecrets.set(machine, credentials.secret);
@@ -368,12 +378,12 @@ test(
             machine,
             credentials.ciphertext,
             resource,
-            JSON.stringify(["enterprise.deprovision"]),
+            JSON.stringify([scopeCode]),
             protectedFlag,
           ],
         );
       }
-      async function machineToken(machine, resource, expected = 200) {
+      async function machineToken(machine, resource, expected = 200,scopeCode="enterprise.deprovision") {
         const r = await fetch(config.origin + "/oidc/token", {
           method: "POST",
           headers: {
@@ -387,7 +397,7 @@ test(
           body: new URLSearchParams({
             grant_type: "client_credentials",
             resource: "urn:imbria:api:" + resource,
-            scope: "enterprise.deprovision",
+            scope: scopeCode,
           }),
         });
         if (expected !== 200) {
@@ -401,6 +411,13 @@ test(
       let machineTokenA = await machineToken(machineA, resourceA);
       let machineTokenB = await machineToken(machineB, resourceB);
       await machineToken(unprotectedMachine, resourceA, 400);
+      await machineToken(unprotectedReader,resourceA,400,"enterprise.directory.read");
+      let readerTokenA=await machineToken(readerA,resourceA,200,"enterprise.directory.read");
+      let readerTokenB=await machineToken(readerB,resourceB,200,"enterprise.directory.read");
+      const scimGet=(token,provider,path,query={},headers={})=>fetch(config.origin+"/scim/v2/"+provider+"/"+path+"?"+new URLSearchParams(query),{
+        headers:{authorization:"Bearer "+token,accept:"application/scim+json",...headers}
+      });
+
       class Browser {
         cookies = new Map();
         async request(path, options = {}) {
@@ -614,6 +631,52 @@ test(
       assert.equal(beginCount, before + 1);
       assert.notEqual(crossProfile.subject, firstProfile.subject);
       assert.equal(crossProfile.organizationId, orgB);
+      // The independent directory credential sees only known pseudonymous
+      // resources within the exact provider/authority/tenant mapping.
+      const listA=await scimGet(readerTokenA,"provider-a","Users",{startIndex:"1",count:"1"});
+      assert.equal(listA.status,200);assert.match(listA.headers.get("content-type"),/application\/scim\+json/);
+      assert.equal(listA.headers.get("cache-control"),"no-store");
+      const pageA=await listA.json();
+      assert.equal(pageA.totalResults,1);assert.equal(pageA.itemsPerPage,1);
+      const itemA=pageA.Resources[0];
+      assert.deepEqual(Object.keys(itemA).sort(),["active","id","meta","schemas","userName"]);
+      assert.equal(itemA.id,firstProfile.subject);assert.equal(itemA.userName,itemA.id);assert.equal(itemA.active,true);
+      assert.equal(JSON.stringify(pageA).includes(subject),false);
+      const onlyCount=await (await scimGet(readerTokenA,"provider-a","Users",{count:"0"})).json();
+      assert.deepEqual([onlyCount.totalResults,onlyCount.itemsPerPage,onlyCount.Resources.length],[1,0,0]);
+      const past=await (await scimGet(readerTokenA,"provider-a","Users",{startIndex:"2",count:"1"})).json();
+      assert.deepEqual([past.totalResults,past.itemsPerPage],[1,0]);
+      const exact=await (await scimGet(readerTokenA,"provider-a","Users",{filter:'userName eq "'+itemA.id+'"'})).json();
+      assert.equal(exact.Resources[0].id,itemA.id);
+      const crossList=await (await scimGet(readerTokenB,"provider-b","Users")).json();
+      assert.equal(crossList.Resources.length,1);assert.equal(crossList.Resources[0].id,crossProfile.subject);
+      assert.equal((await scimGet(readerTokenA,"provider-a","Users/"+crossProfile.subject)).status,404);
+      assert.equal((await scimGet(readerTokenA,"provider-a","Users/"+localUser)).status,404);
+      assert.equal((await scimGet(readerTokenA,"provider-b","Users")).status,403);
+      assert.equal((await scimGet(readerTokenA,"provider-nojit","Users")).status,403);
+      assert.equal((await scimGet(machineTokenA,"provider-a","Users")).status,403);
+      assert.equal((await scimGet(first.access_token,"provider-a","Users")).status,401);
+      assert.equal((await scimGet(readerTokenA,"provider-a","Users",{},{"x-imbria-resource":resourceB})).status,403);
+      const invalidFilter=await scimGet(readerTokenA,"provider-a","Users",{filter:'emails.value eq "private@example.invalid"'});
+      assert.equal(invalidFilter.status,400);assert.equal((await invalidFilter.json()).scimType,"invalidFilter");
+      assert.equal((await scimGet(readerTokenA,"provider-a","Users",{count:"101"})).status,400);
+      const directoryConfig=await (await scimGet(readerTokenA,"provider-a","ServiceProviderConfig")).json();
+      assert.equal(directoryConfig.filter.maxResults,100);assert.equal(directoryConfig.bulk.supported,false);
+      assert.equal(directoryConfig.patch.supported,true);
+      const types=await (await scimGet(readerTokenA,"provider-a","ResourceTypes")).json();
+      assert.equal(types.Resources[0].name,"User");
+      const schema=(await (await scimGet(readerTokenA,"provider-a","Schemas")).json()).Resources[0];
+      assert.deepEqual(schema.attributes.map(x=>x.name),["id","userName","active"]);
+      const {createServerClient}=await import("../../../packages/sdk-node/server.mjs");
+      const readerClient=createServerClient({origin:config.origin,token:()=>readerTokenA});
+      assert.equal((await readerClient.federation.scimUser("provider-a",itemA.id)).id,itemA.id);
+      assert.equal((await readerClient.federation.scimUsers("provider-a",{count:0})).totalResults,1);
+      assert.equal((await readerClient.federation.scimServiceProviderConfig("provider-a")).filter.maxResults,100);
+      assert.equal((await readerClient.federation.scimResourceTypes("provider-a")).Resources[0].name,"User");
+      assert.equal((await readerClient.federation.scimUserResourceType("provider-a")).name,"User");
+      assert.equal((await readerClient.federation.scimSchemas("provider-a")).totalResults,1);
+      assert.equal((await readerClient.federation.scimUserSchema("provider-a")).id,schema.id);
+
       const repeat = await complete(
         await init(new Browser(), a, { force: true }),
       );
@@ -1153,6 +1216,7 @@ test(
       // bounded PATCH subset and an exact subject endpoint can pre-deny JIT.
       machineTokenA=await machineToken(machineA,resourceA);
       machineTokenB=await machineToken(machineB,resourceB);
+      readerTokenA=await machineToken(readerA,resourceA,200,"enterprise.directory.read");
       const patchBody = {
         schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
         Operations: [{ op: "replace", path: "active", value: false }],
@@ -1204,6 +1268,8 @@ test(
         ).status,
         400,
       );
+      assert.equal((await patchScim(readerTokenA,"provider-a",firstProfile.subject)).status,403);
+      assert.equal((await (await scimGet(readerTokenA,"provider-a","Users/"+firstProfile.subject)).json()).active,true);
       assert.equal((await profile(afterLogout)).subject, firstProfile.subject);
       assert.equal(
         (await patchScim(machineTokenA, "provider-a", firstProfile.subject))
@@ -1225,6 +1291,15 @@ test(
         [orgA, firstProfile.subject],
       );
       assert.equal(await identities.allowed(firstProfile.subject, a), false);
+      const inactive=await (await scimGet(readerTokenA,"provider-a","Users",{filter:"active eq false"})).json();
+      assert.ok(inactive.Resources.some(x=>x.id===firstProfile.subject&&x.active===false));
+      assert.equal((await (await scimGet(readerTokenA,"provider-a","Users/"+firstProfile.subject)).json()).active,false);
+      await db.query("UPDATE applications SET enabled=false WHERE id=$1",[readerA]);
+      assert.equal((await scimGet(readerTokenA,"provider-a","Users")).status,401);
+      await db.query("UPDATE applications SET enabled=true WHERE id=$1",[readerA]);
+      readerTokenA=await machineToken(readerA,resourceA,200,"enterprise.directory.read");
+      await db.query("DELETE FROM oidc_records WHERE model='ClientCredentials' AND id=$1",[readerTokenA]);
+      assert.equal((await scimGet(readerTokenA,"provider-a","Users")).status,401);
       const unexpectedSubject = "unprovisioned-" + randomUUID(),
         deprovEvent = randomUUID();
       const direct = (token, providerId, body) =>
@@ -1324,6 +1399,7 @@ test(
       assert.equal(responseStatus.status, 200);
       const status = await responseStatus.json();
       const pA = status.enterprise.providers.find((p) => p.id === "provider-a");
+      assert.equal(pA.directoryReadConfigured,true);
       assert.equal(pA.logoutReceipts, 1);
       assert.equal(pA.deprovisioned, 1);
       assert.equal(pA.deprovisionReceipts, 2);

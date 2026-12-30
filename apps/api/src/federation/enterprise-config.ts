@@ -18,6 +18,7 @@ const definition = z
     allowJitProvisioning: z.boolean(),
     backchannelLogout: z.boolean().optional().default(false),
     deprovisioner: z.object({ clientId: id, resource: id }).strict().optional(),
+    directoryReader: z.object({ clientId: id, resource: id }).strict().optional(),
     issuer: url,
     discoveryUrl: url,
     authorizationEndpoint: url,
@@ -131,15 +132,18 @@ export function parseEnterpriseDefinitions(raw: unknown) {
       throw new Error(
         "Back-channel logout requires a unique upstream issuer/client binding",
       );
-    if (p.deprovisioner) {
+    // A read credential is independently pinned: an existing deprovisioner
+    // must not implicitly gain directory visibility or share its client ID.
+    for (const binding of [p.deprovisioner,p.directoryReader]) {
+      if (!binding) continue;
       if (
-        p.deprovisioner.clientId === p.deprovisioner.resource ||
-        reserved.has(p.deprovisioner.clientId) ||
-        reserved.has(p.deprovisioner.resource) ||
-        machines.has(p.deprovisioner.clientId)
+        binding.clientId === binding.resource ||
+        reserved.has(binding.clientId) ||
+        reserved.has(binding.resource) ||
+        machines.has(binding.clientId)
       )
-        throw new Error("Invalid or duplicate enterprise deprovisioner");
-      machines.add(p.deprovisioner.clientId);
+        throw new Error("Invalid or duplicate enterprise machine binding");
+      machines.add(binding.clientId);
     }
     for (const a of p.applicationIds) {
       if (reserved.has(a) || apps.has(a))

@@ -21,7 +21,7 @@ SDK اختیاری است؛ API و OIDC استاندارد همچنان برای
 | Account | reset/acceptInvitation و ثبت‌نام یک‌بارمصرف در origin خود IAM، MFA status | /api/v1/account/* |
 | API key | list/revoke؛ create/rotate فقط سمت سرور؛ checkApiKey از SDK اصلی | /api/v1/developer/organizations/:org/api-keys و /service/api-key/check |
 | Entitlements/plans | checkModule, activePlans, catalog/history/createPlan/revisePlan, configurePolicy/operatorCatalog/details/grant/revoke/bindBilling/disableBilling | /api/v1/access/plan/check، product-plans و entitlement-admin |
-| Enterprise lifecycle | deprovision, scimDisable فقط سرور با machine scope مجاز | /api/v1/enterprise/:provider/deprovision، PATCH /scim/v2/:provider/Users/:id |
+| Enterprise lifecycle | deprovision, scimDisable, scimUsers, scimUser, scimServiceProviderConfig و discovery methods فقط سرور با machine scope مستقل | /api/v1/enterprise/:provider/deprovision، PATCH /scim/v2/:provider/Users/:id، GET خواندن دایرکتوری و قابلیت‌ها |
 | Audit / Notifications | audit.list، notifications.providerStatus | /api/v1/organizations/:org/audit و /providers/status |
 
 این پوشش همه endpointها نیست؛ MFA enrollment/confirm/disable که شامل enrollment secret یا recovery code است، sandbox reveal، اتصال دستی Google subject و APIهای داخلی Audit/Notification خارج از wrapper هستند. احراز هویت حساب و ثبت‌نام عمومی از callback امن origin خود IAM استفاده می‌کنند. ارسال آزاد SMS در SDK IAM ارائه نمی‌شود. برای خدمات مستقل از CorePlatform استفاده کنید. .NET و Laravel SDKهای فعلی بدون تغییر و با پوشش قبلی OAuth/productContext/API key باقی مانده‌اند.
@@ -40,3 +40,13 @@ const csrfToken = async () => (await fetch("/imbria-bff/csrf", {
 const profile = useImbriaQuery((sdk, signal)=>sdk.identity.profile(signal),"profile");
 ```
 پوشش دقیق موفقیت/خطا در SDK contract unit test، تست واقعی مستقل NestJS و Chromium fixture است. برای build و تست: `npm ci`، `npm run build`، `npm run test:products`، `npm run test:products -- --cross-tenant`، `node --test packages/sdk-node/test/client.test.mjs`، `npx tsc -p examples/react-sdk/tsconfig.json`، `node scripts/sdk-react-browser.mjs`. بسته خصوصی قابل ایجاد با `npm pack ./packages/sdk-node` و نصب از tarball است؛ registry عمومی publish نشده.
+
+
+### خواندن دایرکتوری سازمانی (SDK 0.3.0)
+`createServerClient` را با callback توکن محافظت‌شده و scope مستقل
+`enterprise.directory.read` بسازید؛ سپس
+`client.federation.scimUsers(provider,{startIndex:1,count:50,filter:"active eq true"})`
+و `client.federation.scimUser(provider,id)` برای خواندن استفاده می‌شوند.
+`scimServiceProviderConfig(provider)` قابلیت‌های محدود سرور را گزارش می‌دهد؛ scimResourceTypes، scimUserResourceType، scimSchemas و scimUserSchema نیز متادیتای همین subset را می‌دهند.
+برای لغو دسترسی از credential جداگانه `enterprise.deprovision` استفاده شود.
+این قابلیت در React/BFF عمومی عمداً exposed نیست؛ فقط سرور دارای مجوز، نه مرورگر.

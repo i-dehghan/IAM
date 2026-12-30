@@ -243,8 +243,8 @@ Content-Type: application/scim+json
 شناسه مسیر UUID مستعار صادرشده توسط Imbria است که محصول از token/profile
 خود دریافت می‌کند، نه ایمیل و نه شماره تلفن. پاسخ موفق و تکرار همان
 درخواست ۲۰۴ است. شناسه نامرتبط یا متعلق به tenant/provider دیگر یافت
-نمی‌شود. تغییر active به true، ایجاد کاربر، جست‌وجو، فهرست، گروه، تغییر
-پروفایل و DELETE پشتیبانی نمی‌شوند؛ محصول نباید این endpoint را
+نمی‌شود. تغییر active به true، ایجاد کاربر، گروه، تغییر
+پروفایل و DELETE پشتیبانی نمی‌شوند؛ خواندن فهرست با مجوز جداگانه توضیح داده شده است و محصول نباید این endpoint را
 به عنوان یک SCIM server کامل معرفی کند.
 
 برای connector سازمانی که هنوز UUID محلی ندارد، endpoint نسخه‌دار
@@ -285,3 +285,32 @@ issuer/audience/nonce/sid/signature/expiry، حفظ توکن tenant دیگر،
 logout، و tombstone قبل از JIT استفاده می‌کند. Native PostgreSQL
 فقط با دیتابیس fixture جداگانه با پسوند _ci اجرا می‌شود. هیچ ارائه‌دهنده، کاربر
 واقعی یا محیط Production متصل یا تغییر نکرده است.
+
+
+### دایرکتوری محدود SCIM (نسخه ۰٫۲۵)
+
+- برای خواندن، اپراتور permission مستقل `enterprise.directory.read` را روی
+  resource محرمانه ایجاد می‌کند و machine client جداگانه با فقط همین scope
+  می‌سازد. در نگاشت خصوصی provider، `directoryReader: {"clientId":"<reader-id>","resource":"<resource-id>"}`
+  اضافه می‌شود. هیچ تغییر خودکاری به deprovisioner موجود اعمال نمی‌شود؛
+  دو client یکسان مجاز نیستند. هیچ secret در فایل نمونه قرار نگیرد.
+- توکن OAuth client_credentials فقط در سرور نگه‌داری می‌شود. مسیر GET
+  `/scim/v2/<provider>/Users` با `startIndex=1&count=50` حداکثر ۱۰۰
+  مورد برمی‌گرداند؛ count صفر فقط تعداد، و `filter=id eq "<local-uuid>"`،
+  `userName eq "<local-uuid>"` یا `active eq false/true` پشتیبانی می‌شوند.
+  query دیگر به‌صراحت رد می‌شود، نه اینکه جست‌وجوی بدون قید انجام شود.
+- `GET /Users/<local-uuid>` تنها همان هویت مستعار scope مربوط را می‌دهد.
+  userName برابر UUID محلی است، نه نام کاربری یا subject بالادست.
+  پاسخ شامل id، userName، active و meta؛ هیچ ایمیل، شماره تلفن، هش subject،
+  اعتبارنامه، نقش یا داده کسب‌وکار بازگردانده نمی‌شود. active=false هم
+  بعد از tombstone دائمی و هم عضویت محلی غیرفعال باقی می‌ماند؛ logout
+  موقت فعال بودن حساب را تغییر نمی‌دهد.
+- `GET /ServiceProviderConfig`، `/ResourceTypes`، `/ResourceTypes/User`
+  و `/Schemas` و شناسه schema User قابلیت‌های همین subset را معرفی می‌کنند.
+  زمان‌بندی صفحه در یک snapshot SQL و مجوز با قفل‌های tenant/app/token
+  بررسی می‌شود؛ توقف client، حذف scope و ابطال/گردش secret روی دسترسی اثر دارد.
+- مرجع: [RFC 7643](https://www.rfc-editor.org/rfc/rfc7643.html) و
+  [RFC 7644](https://www.rfc-editor.org/rfc/rfc7644.html)؛ این پیاده‌سازی
+  عمداً subset محدود است و ادعای سازگاری کامل با تمام provisioning clientها ندارد.
+  Create/Update/Group/DELETE، فعال‌سازی خودکار، downstream local-session
+  notification و اتصال واقعی IdP هنوز خارج از این مرحله‌اند.

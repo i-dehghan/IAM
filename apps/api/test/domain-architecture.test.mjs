@@ -74,3 +74,19 @@ test("bounded contexts keep pure domain and app ports free of persistence and HT
   assert.match(route,/this\.access\.accessDecision/);
   assert.doesNotMatch(route,/WITH target AS \(/);
 });
+
+test("SCIM directory query bounds and pure metadata projection", async()=>{
+  const {directoryQuery,scimUser,scimList}=await import("../dist/federation/domain/scim-directory.js");
+  const user="4d58f6ac-86cf-427b-893d-54323e29ab0e";
+  assert.deepEqual(directoryQuery({count:"0",startIndex:"2",filter:'id eq "'+user+'"'}),{count:0,startIndex:2,id:user,active:null});
+  assert.equal(directoryQuery({filter:"active eq false"}).active,false);
+  for(const x of [{count:"101"},{startIndex:"0"},{count:["1","2"]},{filter:"emails.value pr"},{sortBy:"email"},{filter:'id eq "bad"'}])assert.throws(()=>directoryQuery(x),/Unsupported SCIM query/);
+  const projected=scimUser({id:user,active:false},"https://example.invalid/scim/v2/provider");
+  assert.deepEqual(Object.keys(projected).sort(),["active","id","meta","schemas","userName"]);
+  assert.deepEqual(scimList([projected],2,1).itemsPerPage,1);
+  for(const file of ["domain/scim-directory.ts","application/scim-directory-port.ts","application/scim-directory.ts"]){
+    const source=readFileSync(new URL("../src/federation/"+file,import.meta.url),"utf8");
+    assert.doesNotMatch(source,/from\s+["'](?:express|pg|.*platform\/db|.*infrastructure\/)/);
+    assert.doesNotMatch(source,/\bSELECT\b|\bINSERT INTO\b|\bUPDATE .* SET\b/);
+  }
+});

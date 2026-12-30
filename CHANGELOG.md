@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.0 — privacy-preserving SCIM directory
+
+- Added explicitly operator-pinned read-only SCIM directory machine scope, independent of the existing permanent-deprovision authority. Bounded pseudonymous User list/detail/filter and service capability discovery; tenant/provider/authority and live credentials verified transactionally. No upstream identifiers/contact attributes, no reactivation or automatic grant.
+- Pure directory policy, application port and PostgreSQL adapter; server-only SDK 0.3.0 methods and redacted operator status. Existing consent/logout behavior and schema remain unchanged.
+
 ## 0.24.0 — modular typed SDK 0.2 and adaptive React console
 
 - Typed feature clients for Identity, OTP/MFA/federation, sessions, ACL, tenants, users, API keys, plans, protected enterprise deprovisioning, audit and notification status. Existing .NET/PHP SDK contracts unchanged.

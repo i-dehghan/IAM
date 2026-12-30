@@ -2380,7 +2380,7 @@
     "/scim/v2/{provider}/Users/{id}": {
       "patch": {
         "summary": "SCIM PatchOp subset: deactivate the mapped local pseudonymous User UUID",
-        "description": "Only a single replace active=false operation is supported. Requires the exact protected enterprise.deprovision machine binding. No listing, insertion, profile writes, groups, or active=true.",
+        "description": "Only a single replace active=false operation is supported. Requires the exact protected enterprise.deprovision machine binding. No insertion, profile writes, groups, or active=true. Read APIs use a different operator-pinned machine and scope.",
         "parameters": [
           {
             "name": "provider",
@@ -2467,6 +2467,465 @@
           },
           "404": {
             "description": "Mapped user not found"
+          }
+        }
+      },
+      "get": {
+        "summary": "Read a known pseudonymous enterprise user",
+        "description": "Explicit read-only RFC 7643/7644 subset. Requires operator-pinned enterprise.directory.read machine, exact provider, tenant and resource. No raw subject, email, roles, password or contact data. No implicit access from a deprovisioner.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped SCIM response",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["schemas", "id", "userName", "active", "meta"],
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "userName": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "const": "User"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported query"
+          },
+          "401": {
+            "description": "Machine token required"
+          },
+          "403": {
+            "description": "Wrong binding / scope"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/scim/v2/{provider}/Users": {
+      "get": {
+        "summary": "List pseudonymous enterprise users",
+        "description": "Explicit read-only RFC 7643/7644 subset. Requires operator-pinned enterprise.directory.read machine, exact provider, tenant and resource. No raw subject, email, roles, password or contact data. No implicit access from a deprovisioner.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "startIndex",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "description": "Only id or userName eq local UUID, or active eq true/false"
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped SCIM response",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemas",
+                    "totalResults",
+                    "startIndex",
+                    "itemsPerPage",
+                    "Resources"
+                  ],
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "totalResults": {
+                      "type": "integer"
+                    },
+                    "startIndex": {
+                      "type": "integer"
+                    },
+                    "itemsPerPage": {
+                      "type": "integer"
+                    },
+                    "Resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "schemas",
+                          "id",
+                          "userName",
+                          "active",
+                          "meta"
+                        ],
+                        "properties": {
+                          "schemas": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "userName": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "meta": {
+                            "type": "object",
+                            "properties": {
+                              "resourceType": {
+                                "const": "User"
+                              },
+                              "location": {
+                                "type": "string",
+                                "format": "uri"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported query"
+          },
+          "401": {
+            "description": "Machine token required"
+          },
+          "403": {
+            "description": "Wrong binding / scope"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/scim/v2/{provider}/ServiceProviderConfig": {
+      "get": {
+        "summary": "Read supported SCIM capabilities",
+        "description": "Explicit read-only RFC 7643/7644 subset. Requires operator-pinned enterprise.directory.read machine, exact provider, tenant and resource. No raw subject, email, roles, password or contact data. No implicit access from a deprovisioner.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped SCIM response",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported query"
+          },
+          "401": {
+            "description": "Machine token required"
+          },
+          "403": {
+            "description": "Wrong binding / scope"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/scim/v2/{provider}/ResourceTypes": {
+      "get": {
+        "summary": "List supported resource types",
+        "description": "Explicit read-only RFC 7643/7644 subset. Requires operator-pinned enterprise.directory.read machine, exact provider, tenant and resource. No raw subject, email, roles, password or contact data. No implicit access from a deprovisioner.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped SCIM response",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported query"
+          },
+          "401": {
+            "description": "Machine token required"
+          },
+          "403": {
+            "description": "Wrong binding / scope"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/scim/v2/{provider}/ResourceTypes/User": {
+      "get": {
+        "summary": "Read User resource type",
+        "description": "Explicit read-only RFC 7643/7644 subset. Requires operator-pinned enterprise.directory.read machine, exact provider, tenant and resource. No raw subject, email, roles, password or contact data. No implicit access from a deprovisioner.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped SCIM response",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported query"
+          },
+          "401": {
+            "description": "Machine token required"
+          },
+          "403": {
+            "description": "Wrong binding / scope"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/scim/v2/{provider}/Schemas": {
+      "get": {
+        "summary": "List supported schema",
+        "description": "Explicit read-only RFC 7643/7644 subset. Requires operator-pinned enterprise.directory.read machine, exact provider, tenant and resource. No raw subject, email, roles, password or contact data. No implicit access from a deprovisioner.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped SCIM response",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported query"
+          },
+          "401": {
+            "description": "Machine token required"
+          },
+          "403": {
+            "description": "Wrong binding / scope"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/scim/v2/{provider}/Schemas/{schema}": {
+      "get": {
+        "summary": "Read the minimal User schema",
+        "description": "Explicit read-only RFC 7643/7644 subset. Requires operator-pinned enterprise.directory.read machine, exact provider, tenant and resource. No raw subject, email, roles, password or contact data. No implicit access from a deprovisioner.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "schema",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped SCIM response",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported query"
+          },
+          "401": {
+            "description": "Machine token required"
+          },
+          "403": {
+            "description": "Wrong binding / scope"
+          },
+          "404": {
+            "description": "Not found"
           }
         }
       }

@@ -11,6 +11,64 @@ export function createServerClient({ origin, token, transport, timeoutMs }) {
   return Object.freeze({
     ...featureModules(r, { secrets: true }),
     federation: Object.freeze({
+      scimUser: (provider, id, signal) =>
+        r(
+          "/scim/v2/" + s(provider) + "/Users/" + s(id),
+          "GET",
+          undefined,
+          signal,
+        ),
+      scimUsers: (provider, options = {}, signal) => {
+        const query = new URLSearchParams();
+        if (options.startIndex !== undefined)
+          query.set("startIndex", String(options.startIndex));
+        if (options.count !== undefined)
+          query.set("count", String(options.count));
+        if (options.filter !== undefined) query.set("filter", options.filter);
+        return r(
+          "/scim/v2/" +
+            s(provider) +
+            "/Users" +
+            (query.size ? "?" + query : ""),
+          "GET",
+          undefined,
+          signal,
+        );
+      },
+      scimServiceProviderConfig: (provider, signal) =>
+        r(
+          "/scim/v2/" + s(provider) + "/ServiceProviderConfig",
+          "GET",
+          undefined,
+          signal,
+        ),
+      scimResourceTypes: (provider, signal) =>
+        r(
+          "/scim/v2/" + s(provider) + "/ResourceTypes",
+          "GET",
+          undefined,
+          signal,
+        ),
+      scimUserResourceType: (provider, signal) =>
+        r(
+          "/scim/v2/" + s(provider) + "/ResourceTypes/User",
+          "GET",
+          undefined,
+          signal,
+        ),
+      scimSchemas: (provider, signal) =>
+        r("/scim/v2/" + s(provider) + "/Schemas", "GET", undefined, signal),
+      scimUserSchema: (provider, signal) =>
+        r(
+          "/scim/v2/" +
+            s(provider) +
+            "/Schemas/" +
+            encodeURIComponent("urn:ietf:params:scim:schemas:core:2.0:User"),
+          "GET",
+          undefined,
+          signal,
+        ),
+
       deprovision: (provider, input, signal) =>
         r(
           "/api/v1/enterprise/" + s(provider) + "/deprovision",

@@ -1,6 +1,65 @@
 import type { BffClient, TransportOptions, IssuedApiKey } from "./features.js";
 export { ImbriaClient, checkApiKey } from "./index.js";
 export { ImbriaError } from "./transport.js";
+export interface ScimUser {
+  schemas: string[];
+  id: string;
+  userName: string;
+  active: boolean;
+  meta: { resourceType: "User"; location: string };
+}
+export interface ScimList<T> {
+  schemas: string[];
+  totalResults: number;
+  startIndex: number;
+  itemsPerPage: number;
+  Resources: T[];
+}
+export interface ScimServiceProviderConfig {
+  schemas: string[];
+  patch: { supported: boolean };
+  bulk: { supported: false; maxOperations: 0; maxPayloadSize: 0 };
+  filter: { supported: true; maxResults: 100 };
+  changePassword: { supported: false };
+  sort: { supported: false };
+  etag: { supported: false };
+  authenticationSchemes: {
+    type: string;
+    name: string;
+    description: string;
+    specUri: string;
+    primary: boolean;
+  }[];
+  meta: { resourceType: "ServiceProviderConfig"; location: string };
+}
+export interface ScimResourceType {
+  schemas: string[];
+  id: "User";
+  name: "User";
+  endpoint: "/Users";
+  description: string;
+  schema: string;
+  schemaExtensions: unknown[];
+  meta: { resourceType: "ResourceType"; location: string };
+}
+export interface ScimSchema {
+  schemas: string[];
+  id: string;
+  name: "User";
+  description: string;
+  attributes: {
+    name: string;
+    type: string;
+    multiValued: boolean;
+    description: string;
+    required: boolean;
+    caseExact: boolean;
+    mutability: string;
+    returned: string;
+    uniqueness: string;
+  }[];
+  meta: { resourceType: "Schema"; location: string };
+}
 export interface ServerClient extends BffClient {
   apiKeys: BffClient["apiKeys"] & {
     create(
@@ -62,6 +121,33 @@ export interface ServerClient extends BffClient {
     ): Promise<{ id: string; clientSecret: string }>;
   };
   federation: {
+    scimUser(
+      provider: string,
+      id: string,
+      signal?: AbortSignal,
+    ): Promise<ScimUser>;
+    scimUsers(
+      provider: string,
+      options?: { startIndex?: number; count?: number; filter?: string },
+      signal?: AbortSignal,
+    ): Promise<ScimList<ScimUser>>;
+    scimServiceProviderConfig(
+      provider: string,
+      signal?: AbortSignal,
+    ): Promise<ScimServiceProviderConfig>;
+    scimResourceTypes(
+      provider: string,
+      signal?: AbortSignal,
+    ): Promise<ScimList<ScimResourceType>>;
+    scimUserResourceType(
+      provider: string,
+      signal?: AbortSignal,
+    ): Promise<ScimResourceType>;
+    scimSchemas(
+      provider: string,
+      signal?: AbortSignal,
+    ): Promise<ScimList<ScimSchema>>;
+    scimUserSchema(provider: string, signal?: AbortSignal): Promise<ScimSchema>;
     deprovision(
       provider: string,
       input: { subject: string; eventId: string },

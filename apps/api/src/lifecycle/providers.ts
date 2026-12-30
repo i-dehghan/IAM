@@ -41,7 +41,7 @@ export class ProviderStatusController {
       const link=links.find(match);
       const accepted=events.filter(match);
       return {id:p.id,label:p.label,organizationId:p.organizationId,enabled:p.enabled,mode:p.mode,allowJitProvisioning:p.allowJitProvisioning,
-        logoutConfigured:p.backchannelLogout,deprovisionConfigured:!!p.deprovisioner,
+        logoutConfigured:p.backchannelLogout,deprovisionConfigured:!!p.deprovisioner,directoryReadConfigured:!!p.directoryReader,
         linked:Number(link?.linked??0),deprovisioned:Number(link?.deprovisioned??0),
         logoutReceipts:accepted.filter(x=>x.kind==="logout").reduce((n,x)=>n+Number(x.count),0),
         deprovisionReceipts:accepted.filter(x=>x.kind!=="logout").reduce((n,x)=>n+Number(x.count),0),

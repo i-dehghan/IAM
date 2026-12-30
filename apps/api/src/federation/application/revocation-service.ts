@@ -8,7 +8,6 @@ import {
 import { createHash } from "node:crypto";
 import { Database, type Sql } from "../../platform/db.js";
 import { audit } from "../../identity/service.js";
-import { machinePolicy } from "../../protocol/client-policy.js";
 import {
   configuredEnterpriseProviderById,
   enterpriseSubjectDigest,
@@ -16,10 +15,7 @@ import {
 } from "../enterprise-config.js";
 import { DEPROVISION_SCOPE } from "../domain/revocation.js";
 import { verifyEnterpriseLogout } from "../infrastructure/logout-validator.js";
-import type { OidcService } from "../../protocol/service.js";
-type Machine = NonNullable<
-  Awaited<ReturnType<OidcService["machinePrincipal"]>>
-> & { credential: string };
+import { assertProtectedEnterpriseMachine, type EnterpriseMachine as Machine } from "../infrastructure/protected-machine.js";
 type Kind = "logout" | "scim" | "deprovision";
 const digest = (v: string) => createHash("sha256").update(v).digest("hex");
 @Injectable()
@@ -34,48 +30,8 @@ export class EnterpriseRevocations {
     // A disabled tenant cannot use its applications; a signed logout for a
     // known binding still cleans credentials; machine deprovision requires active policy.
   }
-  private async machine(q: Sql, p: EnterpriseDefinition, m: Machine) {
-    const binding = p.deprovisioner;
-    if (
-      !p.enabled ||
-      !binding ||
-      m.organizationId !== p.organizationId ||
-      m.clientId !== binding.clientId ||
-      m.resource !== binding.resource ||
-      m.audience !== "urn:imbria:api:" + binding.resource ||
-      m.scopes.length !== 1 ||
-      m.scopes[0] !== DEPROVISION_SCOPE
-    )
-      throw new ForbiddenException();
-    // Live machine lookup inside the tenant serialization transaction. Other
-    // ordinary machine clients cannot consume reserved deprovision authority.
-    // Serialize with the protected client's secret rotation and token
-    // revocation. Lock app/scope before the existing opaque token row.
-    const apps = await q.query(
-      "SELECT id FROM applications WHERE organization_id=$1 AND id=ANY($2::text[]) ORDER BY id FOR SHARE",
-      [p.organizationId, [m.clientId, m.resource]],
-    );
-    if (apps.length !== 2) throw new ForbiddenException();
-    const [scope] = await q.query(
-      "SELECT code FROM permissions WHERE application_id=$1 AND code=$2 FOR SHARE",
-      [m.resource, DEPROVISION_SCOPE],
-    );
-    if (!scope) throw new ForbiddenException();
-    const [credential] = await q.query(
-      "SELECT id FROM oidc_records WHERE model='ClientCredentials' AND id=$1 AND payload->>'clientId'=$2 AND payload->>'aud'=$3 AND payload->>'scope'=$4 AND (expires_at IS NULL OR expires_at>clock_timestamp()) AND (payload->>'exp')::bigint>extract(epoch FROM clock_timestamp()) FOR SHARE",
-      [m.credential, m.clientId, m.audience, DEPROVISION_SCOPE],
-    );
-    if (!credential) throw new ForbiddenException();
-    const current = await machinePolicy(q, m.clientId);
-    if (
-      !current ||
-      !current.row.platform_managed ||
-      current.row.organization_id !== p.organizationId ||
-      current.target.id !== binding.resource ||
-      current.scopes.length !== 1 ||
-      current.scopes[0] !== DEPROVISION_SCOPE
-    )
-      throw new ForbiddenException();
+  private async machine(q:Sql,p:EnterpriseDefinition,m:Machine) {
+    await assertProtectedEnterpriseMachine(q,p,m,p.deprovisioner,DEPROVISION_SCOPE);
   }
   private async apply(
     q: Sql,

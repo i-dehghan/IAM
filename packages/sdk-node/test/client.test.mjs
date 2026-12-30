@@ -38,6 +38,14 @@ test("server feature paths, secrets remain server only and no redirect", async (
     calls[2].url,
     origin + "/api/v1/enterprise/provider/deprovision",
   );
+  await server.federation.scimUsers("provider",{startIndex:2,count:0,filter:'active eq false'});
+  assert.equal(new URL(calls.at(-1).url).pathname,"/scim/v2/provider/Users");
+  assert.equal(new URL(calls.at(-1).url).searchParams.get("filter"),"active eq false");
+  assert.equal(new URL(calls.at(-1).url).searchParams.get("count"),"0");
+  await server.federation.scimUser("provider","identity");
+  assert.equal(calls.at(-1).url,origin+"/scim/v2/provider/Users/identity");
+  await server.federation.scimUserSchema("provider");
+  assert.equal(decodeURIComponent(new URL(calls.at(-1).url).pathname),"/scim/v2/provider/Schemas/urn:ietf:params:scim:schemas:core:2.0:User");
   assert.throws(
     () =>
       createServerClient({ origin: "https://bad.test/path", token: () => "x" }),
